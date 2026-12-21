@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#11161d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Ay Geçişi</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <svg id="phase" viewBox="-22 -22 44 44" aria-hidden="true"></svg>
+  <div id="moon"><b>Ay hesaplanıyor</b><span></span></div>
+  <button id="gps" type="button">Konumum</button>
+</header>
+<div id="map" aria-label="Harita: gözlem noktası seçmek için dokun"></div>
+<main>
+  <nav role="tablist">
+    <button role="tab" data-tab="now" aria-selected="true">Şimdi</button>
+    <button role="tab" data-tab="plan" aria-selected="false">Planla</button>
+    <button role="tab" data-tab="past" aria-selected="false">Geçmiş rotalar</button>
+  </nav>
+  <div id="note" role="status" hidden></div>
+  <section id="now">
+    <div class="row"><span>Ulaşım</span><div class="seg" id="speed">
+      <button data-v="1" type="button">Yürüyerek</button><button data-v="8" type="button">Arabayla</button></div></div>
+    <div id="best"></div>
+    <button id="openCam" type="button">Kamerada göster</button>
+    <h2>Ay'ın önünden geçecekler</h2>
+    <div id="list"></div>
+  </section>
+  <div id="when" hidden>
+    <div class="days" id="days"></div>
+    <svg id="curve" viewBox="0 0 480 96" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <input id="hour" type="range" min="0" max="47" step="1" aria-label="Saat">
+    <div class="row"><strong id="whenText"></strong><div class="seg" id="span">
+      <button data-v="1" type="button">±30 dk</button><button data-v="3" type="button">±1,5 sa</button></div></div>
+    <p id="whenMoon"></p>
+  </div>
+  <section id="plan" hidden>
+    <div class="row"><span>Ne kadar uzağa gidersin?</span><div class="seg" id="reach">
+      <button data-v="5" type="button">5 km</button><button data-v="15" type="button">15 km</button><button data-v="40" type="button">40 km</button></div></div>
+    <div id="planOut"></div>
+  </section>
+  <section id="past" hidden><div id="pastOut"></div></section>
+  <footer>Uçak: adsb.fi / adsb.lol. Sefer: adsbdb. Yükseklik: Open-Meteo.</footer>
+</main>
+<div id="cam" role="dialog" aria-label="Kamera görünümü" hidden>
+  <video id="video" playsinline muted></video><canvas id="sky"></canvas>
+  <button id="closeCam" type="button">Kapat</button>
+  <div id="camBar"><strong id="camInfo"></strong><span id="camNote"></span><button id="align" type="button">Ay'a hizala</button></div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="astro.js"></script>
+<script src="app.js"></script>
+<script src="camera.js"></script>
+</body>
+</html>

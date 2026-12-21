@@ -1,0 +1,5 @@
+trafik.db*
+yerel.*
+__pycache__/
+.claude/
+.DS_Store
