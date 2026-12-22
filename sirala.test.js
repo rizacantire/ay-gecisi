@@ -14,5 +14,8 @@ const gecmis = [12, 13, 14, 15, 16].map(d => ({ day: `2026-12-${d}`, tracks: d =
   assert(d < 1200, `çizgiye uzaklık ${d}`);
   assert.deepEqual(await T.enIyiler(gecmis, { ...secim, simdi: gun(20) + saat + 3600 }), []);   // geçmiş saat önerilmez
   assert.equal(await T.enIyiler(gecmis, secim, () => true), null);
+  const yukseklik = async l => l.map(([la, lo]) => Math.hypot(...T.local(la, lo, p.lat, p.lon)) < 3000 ? 0 : 50);   // ilk öneri denizde
+  const [q] = await T.enIyiler(gecmis, { ...secim, yukseklik });
+  assert.equal(q.gun, 4); assert(Math.hypot(...T.local(q.lat, q.lon, p.lat, p.lon)) >= 3000);
   console.log('tamam');
 })();

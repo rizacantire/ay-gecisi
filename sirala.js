@@ -62,20 +62,27 @@ function pencereler(t0, r, lat, lon, reach, secim) {
   return out.sort((p, q) => q.gun - p.gun || q.ort - p.ort || Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
 }
 // Tek günün (UTC gece yarısı t0) en iyi saatleri: aralarında en az 2 saat olan en çok adet öneri, her biri en iyi yeriyle.
-function gunEnIyileri(izler, t0, { lat, lon, reach = 15000, simdi = 0, adet = 3, karanlik = true }) {
-  const sec = [];
-  for (const p of pencereler(t0, say(t0, izler, lat, lon, reach), lat, lon, reach, { simdi, karanlik })) {
-    if (sec.some(q => Math.abs(q.t0 - p.t0) < 7200)) continue;
-    sec.push({ ...p, ...fromLocal(p.x, p.y, lat, lon) }); if (sec.length >= adet) break;
+// yukseklik([[enlem, boylam], …]) (en çok 100 nokta) deniz seviyesinden metreleri döndürür; 0 ve altı deniz sayılıp atlanır. Verilmezse deniz ayıklanmaz.
+async function gunEnIyileri(izler, t0, { lat, lon, reach = 15000, simdi = 0, adet = 3, karanlik = true, yukseklik }, bilinen = new Map()) {
+  const sec = [], hepsi = pencereler(t0, say(t0, izler, lat, lon, reach), lat, lon, reach, { simdi, karanlik }), ad = p => p.x + ',' + p.y;
+  for (let i = 0; i < hepsi.length && sec.length < adet; i++) {
+    const p = hepsi[i], yakin = q => Math.abs(q.t0 - p.t0) < 7200;
+    if (sec.some(yakin)) continue;
+    if (yukseklik && !bilinen.has(ad(p))) {
+      const sor = new Map(); for (let j = i; j < hepsi.length && sor.size < 100; j++) if (!bilinen.has(ad(hepsi[j])) && !sec.some(q => Math.abs(q.t0 - hepsi[j].t0) < 7200)) sor.set(ad(hepsi[j]), hepsi[j]);
+      const m = await yukseklik([...sor.values()].map(q => Object.values(fromLocal(q.x, q.y, lat, lon)))); [...sor.keys()].forEach((k, j) => bilinen.set(k, m[j]));
+    }
+    if (yukseklik && bilinen.get(ad(p)) <= 0) continue;
+    sec.push({ ...p, ...fromLocal(p.x, p.y, lat, lon) });
   }
   return sec;
 }
 // Ana giriş: bugünden başlayarak gunler kadar UTC günü. Günler arasında ekrana nefes aldırır; iptal() true dönerse null verir.
 async function enIyiler(gecmis, secim, iptal = () => false) {
-  const izler = duzlem(gecmis, secim.lat, secim.lon), g0 = Math.floor(secim.simdi/DAY_S)*DAY_S, out = [];
+  const izler = duzlem(gecmis, secim.lat, secim.lon), g0 = Math.floor(secim.simdi/DAY_S)*DAY_S, out = [], bilinen = new Map();
   for (let i = 0; i < (secim.gunler ?? 8); i++) {
     await new Promise(r => setTimeout(r)); if (iptal()) return null;
-    out.push(...gunEnIyileri(izler, g0 + i*DAY_S, secim));
+    out.push(...await gunEnIyileri(izler, g0 + i*DAY_S, secim, bilinen));
   }
   return out.sort((p, q) => q.gun/q.D - p.gun/p.D || q.ort - p.ort);
 }
