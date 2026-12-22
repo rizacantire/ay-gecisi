@@ -10,10 +10,13 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -38,6 +41,8 @@ public class AnaEkran extends Activity {
     private static final Set<String> KAYNAKLAR = Set.of("opendata.adsb.fi", "api.adsb.lol", "api.open-meteo.com",
             "geographiclib.sourceforge.io", "api.adsbdb.com");
     private static final int AZAMI = 8 << 20, KAMERA = 1, KONUM = 2;
+
+    private static long sonYenileme = -60000;
 
     private WebView web;
     private PermissionRequest kameraIstegi;
@@ -137,6 +142,15 @@ public class AnaEkran extends Activity {
     }
 
     private class Istemci extends WebViewClient {
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { // sayfa süreci bellek yüzünden kapatılırsa uygulama çökmesin, ekran yenilensin
+            ((ViewGroup) v.getParent()).removeView(v);
+            long simdi = SystemClock.elapsedRealtime();
+            if (simdi - sonYenileme < 60000) finish(); else recreate(); // art arda çöküyorsa döngüye girme
+            sonYenileme = simdi;
+            return true;
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { // yol tarifi gibi dış bağlantılar kendi uygulamasında
             if (SITE.equals(r.getUrl().getHost())) return false;
