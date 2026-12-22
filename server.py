@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DB = os.environ.get("DB_PATH", os.path.join(ROOT, "trafik.db"))
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-         "/astro.js": ("astro.js", "text/javascript"), "/camera.js": ("camera.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+         "/astro.js": ("astro.js", "text/javascript"), "/sirala.js": ("sirala.js", "text/javascript"), "/camera.js": ("camera.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
 POLL, KEEP_DAYS, MAX_AREAS, COVER_KM = 30, 21, 3, 60
 FT, KT = 0.3048, 0.514444
 KEY = os.environ.get("APP_KEY", "")

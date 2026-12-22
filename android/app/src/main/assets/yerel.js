@@ -100,7 +100,7 @@
     } catch (e) { durum = /[.]$/.test(e.message) ? e.message : 'Yeni günler alınamadı.'; console.warn(e); }
     esitleniyor = false; goster(); if (n) yenile();
   }
-  const yenile = () => { S.fc = null; if (S.tab !== 'now') loadForecast(); };
+  const yenile = () => { S.fc = null; tipKey = null; if (S.tab !== 'now') loadForecast(); if (S.tab === 'plan') loadTips(); };
 
   // Hedef saat aralığının önceki günlerdeki karşılığında uçulmuş izler: arşiv ve telefonun kendi kaydı birlikte. Yeterli geçmiş yoksa son 24 saatin tüm izleri.
   async function tahmin(lat, lon, t0, t1) {
@@ -139,6 +139,19 @@
     return { mode: mod, cover: kapsam, hours: arsiv.length*24 + anlar.length*ARALIK/3600, archive: kullanilan.size, tracks: izler.filter(i => i.pts.length > 1) };
   }
 
+  // Günlük izler, en iyi zamanlar hesabı için: her gün, uçak başına zamana göre sıralı noktalar.
+  async function gecmis(lat, lon) {
+    await hazir;
+    const x = (await ac()).transaction(['iz', 'gunler']), out = [];
+    for (const g of (await bekle(x.objectStore('gunler').getAll())).filter(g => km(g.lat, g.lon, lat, lon) < AYNI_BOLGE)) {
+      const by = new Map();
+      for (const s of await bekle(x.objectStore('iz').getAll(IDBKeyRange.bound([g.ad, 0], [g.ad, 23])))) for (const u of s) { let i = by.get(u[1]); if (!i) by.set(u[1], i = { pts: [] }); i.pts.push([u[0], u[4], u[5], u[6]]); }
+      for (const i of by.values()) i.pts.sort((a, b) => a[0] - b[0]);
+      out.push({ day: g.gun, tracks: [...by.values()] });
+    }
+    return out;
+  }
+
   // Arşiv durumu (yalnızca Android)
   const kutu = document.createElement('details'); kutu.id = 'arsiv';
   kutu.innerHTML = `<summary></summary><p class="empty" id="arsivDurum"></p><button id="arsivAl" type="button">Şimdi güncelle</button>`;
@@ -165,6 +178,18 @@
     const geoid = await sakli(`g${gl},${go}`, async () => { const m = /EGM2008<\/a>\s*=\s*<font color="blue">(-?[\d.]+)/.exec(await (await vekil(`https://geographiclib.sourceforge.io/cgi-bin/GeoidEval?input=${gl}+${go}`)).text()); if (!m) throw Error('jeoit'); return +m[1]; }).catch(() => null);
     return { h: msl + (geoid || 0), msl, geoid };
   }
+  // Çok noktanın deniz seviyesinden yüksekliği, tek istekte 100 nokta. Sonuçlar ~100 m'lik kareyle saklanır.
+  let kot = null;
+  async function kotlar(l) {
+    kot ??= new Map(JSON.parse(localStorage.getItem('kot') || '[]'));
+    const ad = l.map(([a, b]) => a.toFixed(3) + ',' + b.toFixed(3)), yok = [...new Set(ad.filter(k => !kot.has(k)))];
+    for (let i = 0; i < yok.length; i += 100) {
+      const p = yok.slice(i, i + 100).map(k => k.split(',')), e = (await (await vekil(`https://api.open-meteo.com/v1/elevation?latitude=${p.map(q => q[0])}&longitude=${p.map(q => q[1])}`)).json()).elevation;
+      if (!Array.isArray(e) || e.length !== p.length) throw Error('yükseklik'); p.forEach((q, j) => kot.set(q.join(), e[j]));
+    }
+    if (yok.length) try { localStorage.setItem('kot', JSON.stringify([...kot].slice(-8000))); } catch {}
+    return ad.map(k => kot.get(k));
+  }
   const sefer = cs => sakli('r' + cs, async () => {
     try {
       const f = (await (await vekil('https://api.adsbdb.com/v0/callsign/' + cs)).json()).response.flightroute, p = a => ({ iata: a.iata_code, city: a.municipality, lat: a.latitude, lon: a.longitude });
@@ -177,6 +202,8 @@
     if (u.pathname === '/api/aircraft') { const d = await ucaklar(lat, lon); return { ...d, now: d.now + dk() - d.fetched }; }
     if (u.pathname === '/api/ground') return zemin(lat, lon);
     if (u.pathname === '/api/forecast') return tahmin(lat, lon, q('from'), q('to'));
+    if (u.pathname === '/api/history') return gecmis(lat, lon);
+    if (u.pathname === '/api/heights') return kotlar(u.searchParams.get('p').split(';').map(q => q.split(',').map(Number)));
     if (u.pathname === '/api/route') return sefer(u.searchParams.get('cs'));
     throw Error('bilinmeyen istek');
   };

@@ -43,7 +43,7 @@ function setSpot(lat, lon, gps) {
   if (moved > 20000) S.acs = [];
   if (moved > 30 || !S.preds.length) { S.lock = null; compute(); }
   if (moved > 20000) poll();
-  if (moved > 300) { S.fc = null; if (S.tab !== 'now') loadForecast(); }
+  if (moved > 300) { S.fc = null; S.tip = null; if (S.tab !== 'now') loadForecast(); if (S.tab === 'plan') loadTips(); }
 }
 let watch = null;
 $('#gps').onclick = () => {
@@ -228,8 +228,34 @@ function bestHour() { // karanlıkta, uygun yükseklikte, mümkünse gece yarıs
   const m0 = midnight(S.day); let best = -99;
   for (let i = 0; i < 48; i++) { const t = m0 + i*1800; if (t < now()) continue; const m = moonHere(t), sun = azAlt(m.sun.map(x => x*1.496e11), S.spot.lat, S.spot.lon, 0).alt, hr = new Date(t*1000).getHours(), v = Math.min(m.alt, 45) - (sun > -4 ? 60 : 0) - (hr < 7 ? 30 : 0); if (v > best) { best = v; S.hour = i; } }
 }
+// En iyi zamanlar: önümüzdeki 8 gün, geçmiş rotalar o günlerin Ay'ıyla birleştirilerek taranır (sirala.js). Geçmiş arşivi yalnızca Android sürümünde var.
+let tipKey = null, tips = null;
+const heights = l => window.yerelApi ? api('/api/heights?p=' + l.map(p => p.map(v => v.toFixed(5)).join()).join(';')) : Promise.reject(Error('yok'));
+async function loadTips() {
+  if (!window.yerelApi) return;
+  const s = S.spot, key = [s.lat.toFixed(2), s.lon.toFixed(2), S.reach, Math.floor(now()/3600)].join(); if (key === tipKey) return;
+  tipKey = key; tips = null; drawTips(); let deniz = false; const lat = +s.lat.toFixed(2), lon = +s.lon.toFixed(2); // yuvarlak nokta: yürürken liste ve saklanan yükseklikler değişmesin
+  try {
+    const g = await api(`/api/history?lat=${s.lat}&lon=${s.lon}`); if (key !== tipKey) return;
+    const r = g.length < 3 ? [] : await enIyiler(g, { lat, lon, reach: S.reach*1000, simdi: now(), gunler: 8, adet: 4, karanlik: true, yukseklik: l => heights(l).catch(() => { deniz = true; return []; }) }, () => key !== tipKey);
+    if (key !== tipKey || !r) return; const u = r.filter(p => p.t0 + 1800 < midnight(8)), aksam = p => new Date(p.t0*1000).getHours() >= 12;
+    tips = [...u.filter(aksam).slice(0, 4), ...u.filter(p => !aksam(p)).slice(0, 2)]; tips.gun = g.length; tips.deniz = deniz; // sabaha karşı olanlar akşamları listeden itmesin
+  } catch (e) { if (key !== tipKey) return; console.warn(e); tips = []; tips.hata = true; tipKey = null; }
+  drawTips();
+}
+const tipDay = t => { const i = Math.round((new Date(t*1000).setHours(0, 0, 0, 0)/1000 - midnight(0))/DAY); return i === 0 ? 'Bugün' : i === 1 ? 'Yarın' : new Date(t*1000).toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' }); };
+const tipWhere = p => { const [x, y] = local(p.lat, p.lon, S.spot.lat, S.spot.lon), d = Math.hypot(x, y); return d < 800 ? 'bulunduğun yer' : `${distTxt(d)} ${DIR[dirI((Math.atan2(x, y)/RAD + 360) % 360)]}`; };
+function drawTips() {
+  const el = $('#tips'); if (!window.yerelApi || S.tab !== 'plan') { el.hidden = true; return; } el.hidden = false;
+  el.innerHTML = `<h2>En iyi zamanlar, ${S.reach} km çevrende</h2>` + (!tips ? '<p class="empty">Önümüzdeki 8 gün taranıyor…</p>' : tips.hata ? '<p class="empty">Hesaplanamadı. Planla\'yı yeniden açınca tekrar denenir.</p>'
+    : !tips.length ? `<p class="empty">${tips.gun < 3 ? 'Bu bölgenin geçmiş uçuş kaydı henüz yok ya da çok az.' : 'Önümüzdeki 8 günde karanlıkta tekrarlanan bir geçiş bulunamadı. Daha uzak bir mesafe seçebilirsin.'}</p>`
+    : tips.map((p, i) => `<button class="item ${S.tip === p ? 'on' : ''}" data-i="${i}"><b>${tipDay(p.t0)}, ${clock(p.t0)}-${clock(p.t1)}</b><b class="r">${p.gun}/${p.D} gün</b><span>${tipWhere(p)}, Ay ${nf(p.alt)}° yukarıda</span><span class="r">ort. ${nf(p.ort, 1)} uçak</span></button>`).join('')
+      + `<p class="empty">Örneğin ${tips[0].gun}/${tips[0].D}: aynı rotalar o saatteki Ay'a göre, geçmiş ${tips[0].D} günün ${tips[0].gun} gününde bu yerin 1 km yakınından geçiş verirdi. Gerçekte biraz daha seyrek tutabilir.${tips.deniz ? ' Arazi yüksekliği alınamadı; önerilen yer denize düşebilir, haritadan kontrol et.' : ''}</p>`);
+  el.querySelectorAll('.item').forEach(b => b.onclick = () => { const p = tips[+b.dataset.i], c = p.t0 + 1800;
+    S.day = Math.round((new Date(c*1000).setHours(0, 0, 0, 0)/1000 - midnight(0))/DAY); S.hour = Math.round((c - midnight(S.day))/1800); S.span = 1; paintSpan(); whenChanged(p); $('#planOut').scrollIntoView({ block: 'nearest' }); });
+}
 let fcTimer, fcReq = 0;
-function whenChanged() { drawWhen(); clearTimeout(fcTimer); fcTimer = setTimeout(loadForecast, 350); }
+function whenChanged(tip = null) { S.tip = tip; drawTips(); drawWhen(); clearTimeout(fcTimer); fcTimer = setTimeout(loadForecast, 350); }
 async function loadForecast() {
   const id = ++fcReq, c = center(), a = c - S.span*1800, b = c + S.span*1800; S.fc = null; S.sel = null; layers.plan.clearLayers(); layers.past.clearLayers();
   if (moonHere(c).alt < MIN_ALT) { const m = '<div class="card"><h3>Bu saatte Ay çok alçakta</h3><p>Eğride Ay\'ın yüksek olduğu bir saat seç.</p></div>'; $('#planOut').innerHTML = $('#pastOut').innerHTML = m; return; }
@@ -252,8 +278,9 @@ function analyse() { // kayıtlı izleri hedef saatteki Ay'a göre yere düşür
 const lowTxt = f => f.archive ? ' İzmir çevresinde yaklaşık 4.300 metreden alçak uçuşlar geçmiş kayıtta yok; inen ve kalkan uçaklar sayılmıyor, onları Şimdi bölümünde izle.' : '';
 const recTxt = f => f.hours < 1 ? `${nf(f.hours*60)} dakikalık kayıt` : f.hours < 48 ? `${nf(f.hours)} saatlik kayıt` : `${nf(f.hours/24)} günlük kayıt`;
 function frame() { map.fitBounds(L.latLng(S.spot.lat, S.spot.lon).toBounds(S.reach*2000), { padding: [8, 8] }); }
-function drawPlan() {
-  const f = S.fc; if (!f) return; const g = layers.plan; g.clearLayers();
+let planReq = 0;
+async function drawPlan() {
+  const f = S.fc, id = ++planReq; if (!f) return; const g = layers.plan; g.clearLayers();
   const cells = new Map(), R = S.reach*1000;
   f.tracks.forEach((tr, i) => {
     const seen = new Set(); for (const p of tr.path) if (Math.hypot(p.x, p.y) <= R) seen.add(Math.floor(p.x/1000) + ',' + Math.floor(p.y/1000));
@@ -262,9 +289,21 @@ function drawPlan() {
   });
   L.circle([S.spot.lat, S.spot.lon], { radius: R, color: '#7db4dc', weight: 1, fill: false, interactive: false }).addTo(g);
   let best = null;
-  for (const [k, n] of cells) { const [cx, cy] = k.split(',').map(Number), x = cx*1000+500, y = cy*1000+500, d = Math.hypot(x, y); if (!best || n > best.n || n === best.n && d < best.d) best = { n, x, y, d }; }
+  const tip = S.tip; // öneriye dokunulduysa haritada ve kartta o yer gösterilir
+  if (!tip && cells.size) { // en çok geçişi olan, denize düşmeyen kare
+    const l = [...cells].map(([k, n]) => { const [cx, cy] = k.split(',').map(Number), x = cx*1000+500, y = cy*1000+500; return { n, x, y, d: Math.hypot(x, y) }; }).sort((a, b) => b.n - a.n || a.d - b.d).slice(0, 100);
+    const z = await heights(l.map(p => Object.values(fromLocal(p.x, p.y, S.spot.lat, S.spot.lon)))).catch(() => []);
+    if (id !== planReq || S.fc !== f) return; best = l.find((_, i) => !(z[i] <= 0)) ?? null;
+  }
   const thin = f.mode === 'corridor', basis = thin ? `Bu saat için henüz yeterli geçmiş yok. ${recTxt(f)}, günün başka saatlerinden de yararlanılarak kullanıldı; kabaca bir koridor tahmini.` : `Aynı saatin ${nf(f.cover, f.cover < 3 ? 1 : 0)} günlük kaydına dayanıyor.${lowTxt(f)}`;
   if (f.mode === 'corridor' && f.hours < 1) { $('#planOut').innerHTML = `<div class="card"><h3>Trafik kaydı yeni başladı</h3><p>${recTxt(f)} var; sayı vermek için en az bir saat gerekiyor. Haritadaki çizgiler, şimdiye kadar geçen uçakların seçtiğin saatteki Ay'a göre yeri.</p></div>`; return; }
+  if (tip) {
+    L.circle([tip.lat, tip.lon], { radius: 1000, color: '#ff8f6b', weight: 3, fillOpacity: .3, interactive: false }).addTo(g);
+    $('#planOut').innerHTML = `<div class="card"><h3>Önerilen bölge: ${tipWhere(tip)}</h3>
+      <div class="count">${tip.gun}/${tip.D} <small>geçmiş günde, haritadaki 1 km'lik daireden geçiş var</small></div>
+      <p>${tipDay(tip.t0)} ${clock(tip.t0)}-${clock(tip.t1)} arası, günde ortalama ${nf(tip.ort, 1)} uçak.${lowTxt(f)} Tam duracağın yer uçaktan ancak 2-3 dakika önce netleşir; bölgeye erken varıp Şimdi bölümünü aç.</p><div class="acts"><a href="${maps(tip)}" target="_blank" rel="noopener">Yol tarifi</a></div></div>`;
+    return;
+  }
   if (!best || f.cover <= 0) { $('#planOut').innerHTML = `<div class="card"><h3>Bu bölgede henüz geçiş kaydı yok</h3><p>${recTxt(f)} var. Kayıt sürdükçe tahmin oluşur.</p></div>`; return; }
   const p = fromLocal(best.x, best.y, S.spot.lat, S.spot.lon), rate = best.n/f.cover, az = (Math.atan2(best.x, best.y)/RAD + 360) % 360;
   L.rectangle([Object.values(fromLocal(best.x-500, best.y-500, S.spot.lat, S.spot.lon)), Object.values(fromLocal(best.x+500, best.y+500, S.spot.lat, S.spot.lon))], { color: '#ff8f6b', weight: 3, fillOpacity: .3, interactive: false }).addTo(g);
@@ -290,8 +329,8 @@ function drawPast() {
 
 // Denetimler
 function seg(id, key, fn) { const el = $(id), paint = () => el.querySelectorAll('button').forEach(b => { const on = +b.dataset.v === S[key]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  el.onclick = e => { const v = e.target.dataset.v; if (!v) return; S[key] = +v; store.set(key, S[key]); paint(); fn(); }; paint(); }
-seg('#speed', 'speed', () => compute()); seg('#span', 'span', () => whenChanged()); seg('#reach', 'reach', () => { drawPlan(); frame(); });
+  el.onclick = e => { const v = e.target.dataset.v; if (!v) return; S[key] = +v; store.set(key, S[key]); paint(); fn(); }; paint(); return paint; }
+seg('#speed', 'speed', () => compute()); const paintSpan = seg('#span', 'span', () => whenChanged()); seg('#reach', 'reach', () => { S.tip = null; loadTips(); drawPlan(); frame(); });
 $('#hour').oninput = e => { S.hour = +e.target.value; whenChanged(); };
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   S.tab = b.dataset.tab; document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-selected', x === b));
@@ -299,6 +338,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   $('#when').hidden = S.tab === 'now'; $('main').scrollTop = 0;
   if (S.tab === 'now') map.setView([S.spot.lat, S.spot.lon], 11); else if (S.fc) frame();
   if (S.tab === 'now') compute(); else { drawWhen(); if (!S.fc) loadForecast(); }
+  drawTips(); if (S.tab === 'plan') loadTips();
 });
 bestHour(); drawMoon(); compute(); poll();
 setInterval(poll, 10000); setInterval(tick, 200); setInterval(drawMoon, 30000);
