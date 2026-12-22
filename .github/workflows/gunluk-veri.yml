@@ -1,0 +1,31 @@
+name: Günlük uçak verisi
+on:
+  schedule:            # arşiv ertesi gün 03:30 UTC dolayında yayımlanıyor; ikinci saat gecikirse diye
+    - cron: "17 5 * * *"
+    - cron: "17 11 * * *"
+  workflow_dispatch:
+    inputs:
+      lat: {description: "Yeni bölgenin enlemi (boşsa bölge değişmez)", required: false}
+      lon: {description: "Yeni bölgenin boylamı", required: false}
+      gun: {description: "Kaç gün geriye doldurulsun (en çok 60)", required: false, default: "30"}
+  push:
+    paths: ["veri/**", ".github/workflows/gunluk-veri.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: gunluk-veri
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}   # bölge değişince eski doldurma durur
+jobs:
+  ayikla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --user orjson==3.11.4 || pip install --user --break-system-packages orjson==3.11.4
+      - run: python3 veri/test_ayikla.py
+      - run: python3 veri/ayikla.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LAT: ${{ inputs.lat }}
+          LON: ${{ inputs.lon }}
+          GUN: ${{ inputs.gun || (github.ref_name == github.event.repository.default_branch && '30' || '1') }}
