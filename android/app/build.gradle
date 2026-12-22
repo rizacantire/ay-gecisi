@@ -1,0 +1,51 @@
+plugins { id 'com.android.application' }
+
+// İmza dosyası depoda durmaz. Yolu AY_IMZA ile verilir; verilmezse deneme imzası kullanılır.
+def imza = new Properties()
+def imzaYolu = System.getenv('AY_IMZA')
+if (imzaYolu) file(imzaYolu).withInputStream { imza.load(it) }
+
+android {
+    namespace 'com.rizacantire.aygecisi'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.rizacantire.aygecisi'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1'
+    }
+    signingConfigs {
+        if (imzaYolu) kalici {
+            storeFile new File(new File(imzaYolu).parentFile, imza['dosya'])
+            storePassword imza['parola']
+            keyAlias imza['ad']
+            keyPassword imza['parola']
+        }
+    }
+    buildTypes { release { signingConfig imzaYolu ? signingConfigs.kalici : signingConfigs.debug } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+// Arayüz tek yerde, deponun kökünde durur. Burada APK'ya kopyalanır; Leaflet yerelden gelir ve sunucunun yerine yerel.js geçer.
+abstract class WebKopyasi extends DefaultTask {
+    @InputFiles abstract ConfigurableFileCollection getKaynak()
+    @OutputDirectory abstract DirectoryProperty getHedef()
+    @TaskAction void kopyala() {
+        def d = hedef.get().asFile
+        kaynak.each { f ->
+            def s = f.getText('UTF-8')
+            if (f.name == 'index.html') {
+                def y = s.replace('https://unpkg.com/leaflet@1.9.4/dist/', 'leaflet/')
+                         .replace('<script src="app.js">', '<script src="yerel.js"></script>\n<script src="app.js">')
+                if (y.contains('unpkg.com') || !y.contains('yerel.js')) throw new GradleException('index.html beklenen biçimde değil')
+                s = y
+            }
+            new File(d, f.name).setText(s, 'UTF-8')
+        }
+    }
+}
+def web = tasks.register('webKopyasi', WebKopyasi) {
+    kaynak.from(['index.html', 'style.css', 'app.js', 'astro.js', 'camera.js'].collect { rootProject.file("../$it") })
+}
+androidComponents { onVariants(selector().all()) { v -> v.sources.assets.addGeneratedSourceDirectory(web) { it.hedef } } }

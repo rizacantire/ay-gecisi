@@ -13,7 +13,7 @@ const DIR = ['kuzey', 'kuzeydoğu', 'doğu', 'güneydoğu', 'güney', 'güneybat
 const DIR_TO = ['kuzeye', 'kuzeydoğuya', 'doğuya', 'güneydoğuya', 'güneye', 'güneybatıya', 'batıya', 'kuzeybatıya'];
 const dirI = az => Math.round(az/45) % 8;
 const LEN = { A319: 33.8, A320: 37.6, A20N: 37.6, A321: 44.5, A21N: 44.5, A332: 58.8, A333: 63.7, A339: 63.7, A343: 63.7, A346: 75.4, A359: 66.8, A35K: 73.8, A388: 72.7, B737: 33.6, B738: 39.5, B739: 42.1, B38M: 39.5, B39M: 42.2, B744: 70.7, B748: 76.3, B752: 47.3, B763: 54.9, B772: 63.7, B77L: 63.7, B77W: 73.9, B788: 56.7, B789: 62.8, B78X: 68.3, E190: 36.2, E195: 38.7, E290: 36.2, E295: 41.5, AT76: 27.2, AT72: 27.2, BCS3: 38.7 };
-const api = async p => { const r = await fetch(p); if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
+const api = async p => { if (window.yerelApi) return yerelApi(p); /* Android: android/app/src/main/assets/yerel.js */ const r = await fetch(p); if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
 const problem = {}; // kaynak -> ileti
 function note(k, m) { problem[k] = m; const t = Object.values(problem).filter(Boolean).join(' '); $('#note').hidden = !t; $('#note').textContent = t; }
 
@@ -264,7 +264,7 @@ function drawPlan() {
   for (const [k, n] of cells) { const [cx, cy] = k.split(',').map(Number), x = cx*1000+500, y = cy*1000+500, d = Math.hypot(x, y); if (!best || n > best.n || n === best.n && d < best.d) best = { n, x, y, d }; }
   const thin = f.mode === 'corridor', basis = thin ? `Bu saat için henüz yeterli geçmiş yok. ${recTxt(f)}, günün başka saatlerinden de yararlanılarak kullanıldı; kabaca bir koridor tahmini.` : `Aynı saatin ${nf(f.cover, f.cover < 3 ? 1 : 0)} günlük kaydına dayanıyor.`;
   if (f.mode === 'corridor' && f.hours < 1) { $('#planOut').innerHTML = `<div class="card"><h3>Trafik kaydı yeni başladı</h3><p>${recTxt(f)} var; sayı vermek için en az bir saat gerekiyor. Haritadaki çizgiler, şimdiye kadar geçen uçakların seçtiğin saatteki Ay'a göre yeri.</p></div>`; return; }
-  if (!best || f.cover <= 0) { $('#planOut').innerHTML = `<div class="card"><h3>Bu bölgede henüz geçiş kaydı yok</h3><p>${recTxt(f)} var. Trafik kaydı bu nokta için açık; sunucu çalıştıkça tahmin oluşur.</p></div>`; return; }
+  if (!best || f.cover <= 0) { $('#planOut').innerHTML = `<div class="card"><h3>Bu bölgede henüz geçiş kaydı yok</h3><p>${recTxt(f)} var. Kayıt sürdükçe tahmin oluşur.</p></div>`; return; }
   const p = fromLocal(best.x, best.y, S.spot.lat, S.spot.lon), rate = best.n/f.cover, az = (Math.atan2(best.x, best.y)/RAD + 360) % 360;
   L.rectangle([Object.values(fromLocal(best.x-500, best.y-500, S.spot.lat, S.spot.lon)), Object.values(fromLocal(best.x+500, best.y+500, S.spot.lat, S.spot.lon))], { color: '#ff8f6b', weight: 3, fillOpacity: .3, interactive: false }).addTo(g);
   $('#planOut').innerHTML = `<div class="card"><h3>En iyi bölge ${best.d < 800 ? 'bulunduğun yer' : `${distTxt(best.d)} ${DIR[dirI(az)]} yönünde`}</h3>

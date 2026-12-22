@@ -102,7 +102,8 @@ async function openCam() {
     if (!C.on) return st.getTracks().forEach(t => t.stop());
     C.stream = st; $('#video').srcObject = st; await $('#video').play();
   } catch { if (C.on) $('#camNote').textContent = isSecureContext ? 'Kamera açılamadı; izinleri kontrol et. Yön çizgileri yine de çalışır.' : 'Kamera yalnızca https adresinde çalışır.'; }
-  if (await orient !== 'granted' && C.on) $('#camNote').textContent = 'Hareket ve yön izni verilmedi, bu yüzden uçakların yeri çizilemiyor.';
+  await orient; await new Promise(r => setTimeout(r, 1500)); // iznin yanıtına değil, algılayıcının gerçekten çalışıp çalışmadığına bak
+  if (C.on && !C.rot) $('#camNote').textContent = 'Telefonun yön bilgisi alınamıyor, bu yüzden uçakların yeri çizilemiyor.';
 }
 function closeCam() {
   C.on = false; cancelAnimationFrame(C.raf); removeEventListener('deviceorientationabsolute', onOrient); removeEventListener('deviceorientation', onOrient);
