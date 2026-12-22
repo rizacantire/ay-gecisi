@@ -249,6 +249,7 @@ function analyse() { // kayıtlı izleri hedef saatteki Ay'a göre yere düşür
   }
   f.tracks = f.tracks.filter(t => t.near); drawPlan(); drawPast();
 }
+const lowTxt = f => f.archive ? ' İzmir çevresinde yaklaşık 4.300 metreden alçak uçuşlar geçmiş kayıtta yok; inen ve kalkan uçaklar sayılmıyor, onları Şimdi bölümünde izle.' : '';
 const recTxt = f => f.hours < 1 ? `${nf(f.hours*60)} dakikalık kayıt` : f.hours < 48 ? `${nf(f.hours)} saatlik kayıt` : `${nf(f.hours/24)} günlük kayıt`;
 function frame() { map.fitBounds(L.latLng(S.spot.lat, S.spot.lon).toBounds(S.reach*2000), { padding: [8, 8] }); }
 function drawPlan() {
@@ -262,7 +263,7 @@ function drawPlan() {
   L.circle([S.spot.lat, S.spot.lon], { radius: R, color: '#7db4dc', weight: 1, fill: false, interactive: false }).addTo(g);
   let best = null;
   for (const [k, n] of cells) { const [cx, cy] = k.split(',').map(Number), x = cx*1000+500, y = cy*1000+500, d = Math.hypot(x, y); if (!best || n > best.n || n === best.n && d < best.d) best = { n, x, y, d }; }
-  const thin = f.mode === 'corridor', basis = thin ? `Bu saat için henüz yeterli geçmiş yok. ${recTxt(f)}, günün başka saatlerinden de yararlanılarak kullanıldı; kabaca bir koridor tahmini.` : `Aynı saatin ${nf(f.cover, f.cover < 3 ? 1 : 0)} günlük kaydına dayanıyor.`;
+  const thin = f.mode === 'corridor', basis = thin ? `Bu saat için henüz yeterli geçmiş yok. ${recTxt(f)}, günün başka saatlerinden de yararlanılarak kullanıldı; kabaca bir koridor tahmini.` : `Aynı saatin ${nf(f.cover, f.cover < 3 ? 1 : 0)} günlük kaydına dayanıyor.${lowTxt(f)}`;
   if (f.mode === 'corridor' && f.hours < 1) { $('#planOut').innerHTML = `<div class="card"><h3>Trafik kaydı yeni başladı</h3><p>${recTxt(f)} var; sayı vermek için en az bir saat gerekiyor. Haritadaki çizgiler, şimdiye kadar geçen uçakların seçtiğin saatteki Ay'a göre yeri.</p></div>`; return; }
   if (!best || f.cover <= 0) { $('#planOut').innerHTML = `<div class="card"><h3>Bu bölgede henüz geçiş kaydı yok</h3><p>${recTxt(f)} var. Kayıt sürdükçe tahmin oluşur.</p></div>`; return; }
   const p = fromLocal(best.x, best.y, S.spot.lat, S.spot.lon), rate = best.n/f.cover, az = (Math.atan2(best.x, best.y)/RAD + 360) % 360;
@@ -277,7 +278,7 @@ function drawPast() {
   const rows = Object.values(by).map(r => { r.days = new Set(r.tr.map(t => t.k)).size; r.best = r.tr.reduce((a, b) => a.near.d < b.near.d ? a : b); return r; })
     .filter(r => r.best.near.d < 60000).sort((a, b) => b.days - a.days || a.best.near.d - b.best.near.d).slice(0, 40);
   const days = Math.max(1, Math.round(f.cover));
-  $('#pastOut').innerHTML = `<p class="empty">${f.mode === 'clock' ? `Bu saatlerde daha önce geçen uçaklar, ${days} günlük kayıttan.` : `Bu saatin kaydı henüz yetersiz. Son 24 saatte geçenler gösteriliyor (${recTxt(f)}).`} Uzaklık, seçtiğin gündeki Ay'a göre geçiş çizgisinin sana en yakın yeri.</p>` +
+  $('#pastOut').innerHTML = `<p class="empty">${f.mode === 'clock' ? `Bu saatlerde daha önce geçen uçaklar, ${days} günlük kayıttan.` : `Bu saatin kaydı henüz yetersiz. Son 24 saatte geçenler gösteriliyor (${recTxt(f)}).`} Uzaklık, seçtiğin gündeki Ay'a göre geçiş çizgisinin sana en yakın yeri.${lowTxt(f)}</p>` +
     (rows.length ? rows.map((r, i) => `<button class="item" data-i="${i}"><b>${esc(r.k)} ${esc(r.type)}</b><b class="r">${distTxt(r.best.near.d)}</b><span data-cs="${esc(r.cs)}">${esc(i < 12 ? routeTxt(r.cs) : routes[r.cs] || '')}</span><span class="r">saat ${clock(r.best.near.t)}${f.mode === 'clock' ? `, ${r.days}/${Math.max(days, r.days)} gün` : ''}</span></button>`).join('') : '<p class="empty">Bu aralıkta kayıtlı uçak yok.</p>');
   const show = i => { const g = layers.past; g.clearLayers();
     rows.forEach((r, j) => r.tr.forEach(t => { const on = i === j; if (i >= 0 && !on) return;

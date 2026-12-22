@@ -30,3 +30,4 @@ h2{font-size:15px;font-weight:600;color:var(--dim);margin:20px 0 4px}
 #cam button{background:#11161dd9}#closeCam{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px}
 #camBar{position:absolute;inset:auto 0 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:#11161dd9;display:grid;gap:8px}#camBar span{color:var(--dim);font-size:14px}#camBar span:empty{display:none}
 @media(min-width:900px){body{grid-template:auto minmax(0,1fr)/400px minmax(0,1fr)}header{grid-column:1}#map{grid-column:2;grid-row:1/3}main{grid-column:1}}
+#arsiv{margin-top:20px;border-top:1px solid var(--line);padding-top:4px}#arsiv summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--dim)}

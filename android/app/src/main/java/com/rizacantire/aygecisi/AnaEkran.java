@@ -166,6 +166,7 @@ public class AnaEkran extends Activity {
             if (!SITE.equals(u.getHost())) return null;
             String yol = u.getPath() == null ? "/" : u.getPath();
             if (yol.equals("/vekil")) return vekil(u.getQueryParameter("u"));
+            if (yol.equals("/github")) return github(u.getQueryParameter("yol"), r.getRequestHeaders());
             try {
                 String ad = yol.equals("/") ? "index.html" : yol.substring(1);
                 return new WebResourceResponse(tur(ad), ad.endsWith(".png") ? null : "utf-8", getAssets().open(ad));
@@ -185,6 +186,53 @@ public class AnaEkran extends Activity {
                 new ByteArrayInputStream(metin.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static final String DEPO = "https://api.github.com/repos/rizacantire/ay-gecisi/";
+
+    /** Arşiv günlerini herkese açık depodan okur. */
+    private WebResourceResponse github(String yol, Map<String, String> basliklar) {
+        boolean ham = false;
+        for (Map.Entry<String, String> b : basliklar.entrySet()) ham |= b.getKey().equalsIgnoreCase("X-Ham") && "1".equals(b.getValue());
+        if (yol == null || !yol.matches("releases/(tags/veri|\\d+/assets\\?per_page=100&page=\\d|assets/\\d+)")) return yanit(403, "izinsiz yol");
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(DEPO + yol).openConnection();
+            c.setRequestProperty("Accept", ham ? "application/octet-stream" : "application/vnd.github+json");
+            c.setRequestProperty("User-Agent", "moon-transit-planner/1.0");
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(20000);
+            c.setInstanceFollowRedirects(false);
+            int kod = c.getResponseCode();
+            if (kod == 302) {
+                URL hedef = new URL(c.getHeaderField("Location"));
+                c.disconnect();
+                if (!"https".equals(hedef.getProtocol()) || !hedef.getHost().endsWith(".githubusercontent.com")) return yanit(502, "beklenmeyen adres");
+                c = (HttpURLConnection) hedef.openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(20000);
+                kod = c.getResponseCode();
+            }
+            if (kod != 200) return yanit(kod >= 400 && kod < 600 ? kod : 502, "GitHub hatası");
+            return new WebResourceResponse("application/octet-stream", null, 200, "OK", Map.of("Cache-Control", "no-store"),
+                    new ByteArrayInputStream(oku(c)));
+        } catch (IOException | RuntimeException e) {
+            return yanit(502, "GitHub'a ulaşılamadı");
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static byte[] oku(HttpURLConnection c) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        try (InputStream i = c.getInputStream()) {
+            byte[] t = new byte[16384];
+            for (int n; (n = i.read(t)) > 0; ) {
+                b.write(t, 0, n);
+                if (b.size() > AZAMI) throw new IOException("yanıt çok büyük");
+            }
+        }
+        return b.toByteArray();
+    }
+
     /** Uçak ve yükseklik servisleri tarayıcıdan doğrudan okunmaya izin vermediği için isteği uygulama yapar. */
     private WebResourceResponse vekil(String adres) {
         HttpURLConnection c = null;
@@ -199,15 +247,7 @@ public class AnaEkran extends Activity {
             c.setRequestProperty("Accept", "application/json");
             int kod = c.getResponseCode();
             if (kod != 200) return yanit(kod >= 400 && kod < 600 ? kod : 502, "kaynak hatası");
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            try (InputStream i = c.getInputStream()) {
-                byte[] t = new byte[16384];
-                for (int n; (n = i.read(t)) > 0; ) {
-                    b.write(t, 0, n);
-                    if (b.size() > AZAMI) return yanit(502, "yanıt çok büyük");
-                }
-            }
-            return yanit(200, b.toString("UTF-8"));
+            return yanit(200, new String(oku(c), StandardCharsets.UTF_8));
         } catch (IOException | RuntimeException e) {
             return yanit(502, "kaynağa ulaşılamadı");
         } finally {

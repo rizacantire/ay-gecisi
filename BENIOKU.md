@@ -17,3 +17,4 @@ Uçak servislerine konum ~10 km'ye yuvarlanıp gönderilir. Yükseklik servisi n
 - Derleme: `cd android && ./gradlew assembleRelease` (JDK 17+, Android SDK 36). APK: `android/app/build/outputs/apk/release/app-release.apk`
 - Güncellemenin eski sürümün üstüne kurulabilmesi için hep aynı imza gerekir: `AY_IMZA=/yol/imza.properties` (içinde `dosya`, `ad`, `parola`). İmza dosyası depoya konmaz. `AY_IMZA` verilmezse deneme imzası kullanılır.
 - Trafik kaydı yalnızca uygulama açıkken birikir (IndexedDB, 21 gün).
+- Geçmiş uçuşlar: uygulama bu deponun herkese açık **veri** sürümünden eksik günleri indirir (60 gün saklar). İlk kurulum dolu gelsin diye `AY_ARSIV=/gün/dosyaları/klasörü` ile APK'ya günler konabilir.

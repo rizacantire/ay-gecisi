@@ -12,8 +12,8 @@ android {
         applicationId 'com.rizacantire.aygecisi'
         minSdk 26
         targetSdk 36
-        versionCode 1
-        versionName '0.1'
+        versionCode 2
+        versionName '0.2'
     }
     signingConfigs {
         if (imzaYolu) kalici {
@@ -30,6 +30,7 @@ android {
 // Arayüz tek yerde, deponun kökünde durur. Burada APK'ya kopyalanır; Leaflet yerelden gelir ve sunucunun yerine yerel.js geçer.
 abstract class WebKopyasi extends DefaultTask {
     @InputFiles abstract ConfigurableFileCollection getKaynak()
+    @InputFiles abstract ConfigurableFileCollection getArsiv()
     @OutputDirectory abstract DirectoryProperty getHedef()
     @TaskAction void kopyala() {
         def d = hedef.get().asFile
@@ -43,9 +44,15 @@ abstract class WebKopyasi extends DefaultTask {
             }
             new File(d, f.name).setText(s, 'UTF-8')
         }
+        // APK ile gelen geçmiş günler. Derleyici .gz uzantısını açıp adı değiştirdiği için .bin olarak konur.
+        def a = new File(d, 'arsiv'); a.deleteDir(); a.mkdirs()
+        def gunler = arsiv.files.findAll { it.name ==~ /iz_.*\.json\.gz/ }.sort { it.name }
+        gunler.each { new File(a, it.name.replaceAll(/\.gz$/, '.bin')).bytes = it.bytes }
+        new File(a, 'liste.json').text = groovy.json.JsonOutput.toJson(gunler*.name)
     }
 }
 def web = tasks.register('webKopyasi', WebKopyasi) {
     kaynak.from(['index.html', 'style.css', 'app.js', 'astro.js', 'camera.js'].collect { rootProject.file("../$it") })
+    if (System.getenv('AY_ARSIV')) arsiv.from(fileTree(System.getenv('AY_ARSIV'))) // geçmiş gün dosyalarının klasörü, isteğe bağlı
 }
 androidComponents { onVariants(selector().all()) { v -> v.sources.assets.addGeneratedSourceDirectory(web) { it.hedef } } }
