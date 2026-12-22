@@ -1,6 +1,8 @@
 // Kamera görünümü: Ay'ı ve uçakların gökyüzündeki yolunu canlı görüntünün üstüne çizer.
 const C = { on: false, stream: null, rot: null, yaw: 0, pitch: 0, abs: null, raf: 0, fov: 65 };
 
+const PLANE = new Path2D('M12 1l2 7 9 6v2l-9-3-1 6 3 2v2l-4-1-4 1v-2l3-2-1-6-9 3v-2l9-6z');
+
 // Cihaz -> dünya (doğu, kuzey, yukarı) dönüşümü, W3C DeviceOrientation sırası Z-X'-Y''
 function rotation(alpha, beta, gamma) {
   const [a, b, g] = [alpha*RAD, beta*RAD, gamma*RAD], ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
@@ -48,11 +50,35 @@ function frameCam() {
     x.strokeStyle = col; x.lineWidth = hot ? 3 : 1.5; x.setLineDash(hot ? [] : [4, 6]); x.beginPath(); let pen = false;
     for (const q of pts) { if (q.behind) { pen = false; continue; } pen ? x.lineTo(q.x, q.y) : x.moveTo(q.x, q.y); pen = true; }
     x.stroke(); x.setLineDash([]);
-    const q = pts[0]; if (q && !q.i && !q.behind) { x.fillStyle = col; x.beginPath(); x.arc(q.x, q.y, hot ? 6 : 4, 0, 7); x.fill(); text(p.ac.cs || p.ac.hex, q.x, q.y - 12, col); }
+    const vis = pts.filter(q => !q.behind), at = i => { const q = planeAt(p.ac, t + i), a = azAlt(toEcef(q.lat, q.lon, q.h), s.lat, s.lon, hg); return a.alt < 3 ? null : { ...P(a.az, a.alt), km: a.range/1000 }; };
+    if (vis.length > 1) { // çizginin ucunda gidiş yönü oku
+      const e = vis[vis.length-1], b = vis[vis.length-2]; x.save(); x.translate(e.x, e.y); x.rotate(Math.atan2(e.y - b.y, e.x - b.x)); x.fillStyle = col; x.beginPath(); x.moveTo(9, 0); x.lineTo(-5, -6); x.lineTo(-5, 6); x.fill(); x.restore();
+    }
+    let prev = at(0);
+    for (let i = 60; i <= end; i += 60) { // dakika işaretleri; sıkışıksa atla
+      const k = at(i); if (!k || k.behind) continue; if (prev && !prev.behind && Math.hypot(k.x - prev.x, k.y - prev.y) < 44) continue;
+      x.fillStyle = col; x.beginPath(); x.arc(k.x, k.y, 3, 0, 7); x.fill(); x.font = '500 12px system-ui'; text(`${i/60} dk`, k.x, k.y + 18, col); x.font = '600 14px system-ui'; prev = k;
+    }
+    const q = at(0);
+    if (q && !q.behind) { // uçağın şu anki yeri, gidiş yönüne dönük
+      const n = at(3), k = n && !n.behind ? Math.atan2(n.y - q.y, n.x - q.x) + Math.PI/2 : 0, z = hot ? 1.5 : 1.15;
+      x.save(); x.translate(q.x, q.y); x.rotate(k); x.scale(z, z); x.translate(-12, -12); x.lineWidth = 3; x.strokeStyle = '#000a'; x.stroke(PLANE); x.fillStyle = col; x.fill(PLANE); x.restore();
+      text(`${p.ac.cs || p.ac.hex}, ${nf(q.km)} km`, q.x, q.y - 22, col);
+    }
   }
   if (m.alt < 0) return;
-  const q = P(m.az, m.alt), r = Math.max(f*Math.tan(R*RAD), 16);
-  if (!q.behind && q.x > 0 && q.x < w && q.y > 60 && q.y < h - 130) { x.strokeStyle = '#f2e3b3'; x.lineWidth = 2; x.beginPath(); x.arc(q.x, q.y, r, 0, 7); x.stroke(); text('Ay', q.x, q.y + r + 18, '#f2e3b3'); }
+  const q = P(m.az, m.alt), real = f*Math.tan(R*RAD), r = Math.max(real, 16);
+  const disc = (c, col) => { x.fillStyle = col; x.beginPath(); x.arc(c.x, c.y, real, 0, 7); x.fill(); }; // gerçek Ay boyu; halka yalnızca bulmayı kolaylaştırır
+  if (best && best.t - t > 20) { // geçiş anında Ay'ın olacağı yer
+    const m2 = moonAt(best.t, s.lat, s.lon, hg), g = P(m2.az, m2.alt);
+    if (!g.behind && !q.behind) {
+      const L = Math.hypot(g.x - q.x, g.y - q.y), ux = (g.x - q.x)/(L || 1), uy = (g.y - q.y)/(L || 1);
+      x.strokeStyle = '#ff8f6b'; x.lineWidth = 2; x.setLineDash([4, 4]); x.beginPath(); x.arc(g.x, g.y, r, 0, 7); x.stroke();
+      if (L > 2*r) { x.beginPath(); x.moveTo(q.x + ux*r, q.y + uy*r); x.lineTo(g.x - ux*r, g.y - uy*r); x.stroke(); }
+      x.setLineDash([]); disc(g, '#ff8f6b'); text(`Ay, ${mmss(best.t - t)} sonra`, g.x, g.y - r - 8, '#ff8f6b');
+    }
+  }
+  if (!q.behind && q.x > 0 && q.x < w && q.y > 60 && q.y < h - 130) { x.strokeStyle = '#f2e3b3'; x.lineWidth = 2; x.beginPath(); x.arc(q.x, q.y, r, 0, 7); x.stroke(); disc(q, '#f2e3b3'); text('Ay şimdi', q.x, q.y + r + 18, '#f2e3b3'); }
   else { // ekran dışındaki Ay'a ok
     const dx = q.behind ? q.x : q.x - w/2, dy = q.behind ? -q.y : q.y - h/2, k = Math.atan2(dy, dx), ox = w/2 + Math.cos(k)*Math.min(w, h)*.36, oy = h/2 + Math.sin(k)*Math.min(w, h)*.36;
     x.save(); x.translate(ox, oy); x.rotate(k); x.fillStyle = '#f2e3b3'; x.beginPath(); x.moveTo(18, 0); x.lineTo(-10, -12); x.lineTo(-10, 12); x.fill(); x.restore(); text('Ay bu yönde', ox, oy + 32, '#f2e3b3');

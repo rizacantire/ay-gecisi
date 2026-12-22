@@ -92,8 +92,11 @@ async function poll() {
   } catch { note('live', S.got ? `Uçak verisi ${Math.round((Date.now()-S.got)/1000)} saniyedir yenilenemiyor.` : 'Uçak verisi alınamadı, yeniden deneniyor.'); }
   polling = false;
 }
+// Ölçülen yana sapma (sn, m): İzmir, 21 Aralık 2026, 14 dakikalık canlı kayıt; tahminlerin %75'i bunun altında kaldı.
+const DRIFT = [[0, 25], [60, 42], [120, 122], [180, 297], [300, 894], [480, 3717], [600, 5742], [900, 9000]];
+function drift(s) { const i = Math.max(1, DRIFT.findIndex(d => d[0] >= s)), [a, x] = DRIFT[i-1], [b, y] = DRIFT[i]; return x + (y-x)*Math.max(0, Math.min(1, (s-a)/(b-a))); }
 function confidence(ac, lead, half) {
-  const err = 25 + lead*ac.gs*0.004 + (ac.geo ? 0 : 150) + Math.abs(ac.vs)*Math.min(lead, 300)*0.25;
+  const err = drift(Math.min(lead, 900)) + (ac.geo ? 0 : 150);
   const turning = Math.abs(ac.turn) > 0.15;
   return { err, label: turning ? 'düşük (uçak dönüyor)' : err < half*1.3 ? 'yüksek' : err < half*5 ? 'orta' : 'düşük' };
 }
@@ -192,7 +195,7 @@ function drawList() {
     b.innerHTML = `<div class="card"><h3>${T.here ? 'Burada kal' : `${distTxt(T.d)} ${DIR_TO[dirI(T.az)]} git`}${n > 1 ? `, ${n} uçak geçecek` : ''}</h3>
       <div class="count"><span id="cd"></span> <small>sonra, saat ${new Date(T.t*1000).toLocaleTimeString('tr-TR')}</small></div>
       <p><b>${esc(a.cs || a.reg || a.hex)}</b> ${esc(a.type)} <span data-cs="${esc(a.cs)}">${esc(routeTxt(a.cs))}</span></p>
-      <p>Geçiş yaklaşık ${nf(T.dur, 1)} saniye sürer.${T.size ? ` Uçak boyu / Ay çapı: %${nf(T.size*100)}.` : ''} İsabet şeridi ±${nf(T.half)} m, güven ${T.conf.label}, olası sapma ±${nf(T.conf.err)} m.</p>
+      <p>Geçiş yaklaşık ${nf(T.dur, 1)} saniye sürer.${T.size ? ` Uçak boyu / Ay çapı: %${nf(T.size*100)}.` : ''} İsabet şeridi ±${nf(T.half)} m, güven ${T.conf.label}, olası sapma ±${distTxt(T.conf.err)}.${T.conf.err > T.half*1.3 ? ' Yer değişebilir, son 2 dakikaya kadar takip et.' : ''}</p>
       <div class="acts">${T.here ? '' : `<a href="${maps(T)}" target="_blank" rel="noopener">Yol tarifi</a>`}<button id="beep" type="button" class="${S.beep ? 'on' : ''}" aria-pressed="${S.beep}">Sesli geri sayım</button></div></div>`;
     $('#beep').onclick = () => { S.beep = !S.beep; if (S.beep) { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); tone(660, .08); } drawList(); tick(); };
   }
@@ -266,7 +269,7 @@ function drawPlan() {
   L.rectangle([Object.values(fromLocal(best.x-500, best.y-500, S.spot.lat, S.spot.lon)), Object.values(fromLocal(best.x+500, best.y+500, S.spot.lat, S.spot.lon))], { color: '#ff8f6b', weight: 3, fillOpacity: .3, interactive: false }).addTo(g);
   $('#planOut').innerHTML = `<div class="card"><h3>En iyi bölge ${best.d < 800 ? 'bulunduğun yer' : `${distTxt(best.d)} ${DIR[dirI(az)]} yönünde`}</h3>
     <div class="count">${nf(rate, rate < 10 ? 1 : 0)} <small>uçak, bu zaman aralığında 1 km'lik alandan</small></div>
-    <p>${basis} Tam duracağın yer uçaktan 5-10 dakika önce belli olur; oraya varınca Şimdi bölümünü aç.</p><div class="acts"><a href="${maps(p)}" target="_blank" rel="noopener">Yol tarifi</a></div></div>`;
+    <p>${basis} Tam duracağın yer uçaktan ancak 2-3 dakika önce netleşir; bölgeye erken varıp Şimdi bölümünü aç.</p><div class="acts"><a href="${maps(p)}" target="_blank" rel="noopener">Yol tarifi</a></div></div>`;
 }
 function drawPast() {
   const f = S.fc; if (!f) return; const by = {};
