@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: pip install --user orjson==3.11.4 || pip install --user --break-system-packages orjson==3.11.4
       - run: python3 veri/test_ayikla.py
       - run: python3 veri/ayikla.py
