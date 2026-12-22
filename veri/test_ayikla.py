@@ -1,4 +1,5 @@
 import datetime as dt, gzip, io, json, os, sys, tarfile, tempfile, unittest
+from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ayikla as a
 
@@ -50,6 +51,19 @@ class T(unittest.TestCase):
         self.assertEqual(miss, [dt.date(2026, 12, 20), dt.date(2026, 12, 19)])
         with self.assertRaises(ValueError):
             a.region_of("nan", 27)
+
+    def test_upload_retry(self):
+        """İlk yükleme yarım kalırsa yarım kayıt silinip yeniden yüklenir."""
+        calls, left = [], [{"id": 7, "name": "x", "state": "starter"}]
+
+        def api(method, url, *rest):
+            calls.append((method, url))
+            if method == "POST" and len(calls) == 1:
+                raise OSError("koptu")
+            return "tamam"
+        with mock.patch.multiple(a, api=api, assets=lambda rel: left), mock.patch.object(a.time, "sleep"):
+            self.assertEqual(a.upload({"upload_url": "https://u/a{?name}"}, "x", b""), "tamam")
+        self.assertEqual(calls, [("POST", "https://u/a?name=x"), ("DELETE", "releases/assets/7"), ("POST", "https://u/a?name=x")])
 
 
 if __name__ == "__main__":

@@ -213,6 +213,23 @@ def assets(rel):
     return out
 
 
+def upload(rel, name, data):
+    """Yarım kalan yükleme aynı adla kayıt bırakır; yeniden denemeden önce o kayıt silinir."""
+    for n in range(4):
+        try:
+            return api("POST", f"{rel['upload_url'].split('{')[0]}?name={urllib.parse.quote(name)}", data, "application/gzip")
+        except OSError as e:
+            print(f"  yükleme hatası: {e!r}", flush=True)
+            err = e
+        time.sleep(10 * (n + 1))
+        for a in assets(rel):
+            if a["name"] == name:
+                if a["state"] == "uploaded":
+                    return a
+                api("DELETE", f"releases/assets/{a['id']}")
+    raise err
+
+
 def job(days):
     rel = release()
     current = region_of(**{k: json.loads(rel["body"] or "{}").get(k, v) for k, v in DEFAULT.items()})
@@ -222,7 +239,12 @@ def job(days):
     region = region_of(lat, lon) if lat else current
     if region != current:
         api("PATCH", f"releases/{rel['id']}", {"body": json.dumps(region)})
-    have = {a["name"]: a["id"] for a in assets(rel) if a["state"] == "uploaded"}
+    have = {}
+    for a in assets(rel):
+        if a["state"] == "uploaded":
+            have[a["name"]] = a["id"]
+        else:  # önceki çalışmadan yarım kalan yükleme
+            api("DELETE", f"releases/assets/{a['id']}")
     drop, missing = plan(have, region, dt.datetime.now(dt.timezone.utc).date(), days)
     print(f"bölge {region}, {len(missing)} eksik gün, {len(drop)} dosya silinecek", flush=True)
     for n in drop:
@@ -236,7 +258,7 @@ def job(days):
                     print(f"{day}: arşivde yok, sonra yeniden denenecek", flush=True)
                     continue
                 with open(path, "rb") as f:
-                    api("POST", f"{rel['upload_url'].split('{')[0]}?name={urllib.parse.quote(os.path.basename(path))}", f.read(), "application/gzip")
+                    upload(rel, os.path.basename(path), f.read())
             except Exception as e:  # bir gün bozuksa ötekiler yine işlensin
                 failed += 1
                 print(f"{day}: HATA {e!r}", flush=True)
