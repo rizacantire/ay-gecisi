@@ -1,5 +1,6 @@
 trafik.db*
-yerel.*
+/yerel.crt
+/yerel.key
 __pycache__/
 .claude/
 .DS_Store
