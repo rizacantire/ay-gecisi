@@ -4,8 +4,6 @@ on:
     - cron: "23 */2 * * *"
   workflow_dispatch:
     inputs:
-      lat: {description: "Yeni bölgenin enlemi (boşsa bölge değişmez)", required: false}
-      lon: {description: "Yeni bölgenin boylamı", required: false}
       gun: {description: "Kaç gün geriye doldurulsun (en çok 60)", required: false, default: "30"}
   push:
     paths: ["veri/**", ".github/workflows/gunluk-veri.yml"]
@@ -13,7 +11,7 @@ permissions:
   contents: write
 concurrency:
   group: gunluk-veri
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}   # bölge değişince eski doldurma durur
+  cancel-in-progress: false
 jobs:
   ayikla:
     runs-on: ubuntu-latest
@@ -25,6 +23,4 @@ jobs:
       - run: python3 veri/ayikla.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          LAT: ${{ inputs.lat }}
-          LON: ${{ inputs.lon }}
           GUN: ${{ inputs.gun || (github.ref_name == github.event.repository.default_branch && '30' || '1') }}
