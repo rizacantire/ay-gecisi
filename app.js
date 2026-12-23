@@ -290,7 +290,7 @@ const tipWhere = p => { const [x, y] = local(p.lat, p.lon, S.spot.lat, S.spot.lo
 function drawTips() {
   const el = $('#tips'); if (!window.yerelApi || S.tab !== 'plan') { el.hidden = true; return; } el.hidden = false;
   el.innerHTML = `<h2>En iyi zamanlar, ${esc(S.gps ? 'bulunduğun yerin' : (S.spot.name || 'seçili yer') + ' için')} ${S.reach} km çevresi</h2>` + (!tips ? '<p class="empty">Önümüzdeki 8 gün taranıyor…</p>' : tips.hata ? '<p class="empty">Hesaplanamadı. Planla\'yı yeniden açınca tekrar denenir.</p>'
-    : !tips.length ? `<p class="empty">${tips.gun < 3 ? (window.arsivIniyor?.() ? 'Buranın geçmiş uçuşları indiriliyor…' : 'Buranın geçmiş uçuş kaydı henüz yok, bu yüzden en iyi zamanlar hesaplanamıyor. Aşağıda Ay\'ın o günkü yerini görebilirsin.') : 'Önümüzdeki 8 günde karanlıkta tekrarlanan bir geçiş bulunamadı. Daha uzak bir mesafe seçebilirsin.'}</p>`
+    : !tips.length ? `<p class="empty">${tips.gun < 3 ? (window.arsivIniyor?.() ? 'Buranın geçmiş uçuşları indiriliyor…' : window.arsivBos ? 'Bu bölgede geçmiş uçuş kaydı tutulmamış, bu yüzden en iyi zamanlar hesaplanamıyor. Aşağıda Ay\'ın o günkü yerini görebilirsin.' : 'Buranın geçmiş uçuş kaydı henüz yok, bu yüzden en iyi zamanlar hesaplanamıyor. Aşağıda Ay\'ın o günkü yerini görebilirsin.') : 'Önümüzdeki 8 günde karanlıkta tekrarlanan bir geçiş bulunamadı. Daha uzak bir mesafe seçebilirsin.'}</p>`
     : tips.map((p, i) => `<button class="item ${S.tip === p ? 'on' : ''}" data-i="${i}"><b>${tipDay(p.t0)}, ${clock(p.t0)}-${clock(p.t1)}</b><b class="r">${p.gun}/${p.D} gün</b><span>${tipWhere(p)}, Ay ${nf(p.alt)}° yukarıda, %${nf(moonHere(p.t0 + 1800).illum*100)} aydınlık</span><span class="r">ort. ${nf(p.ort, 1)} uçak</span></button>`).join('')
       + `<p class="empty">Örneğin ${tips[0].gun}/${tips[0].D}: aynı rotalar o saatteki Ay'a göre, geçmiş ${tips[0].D} günün ${tips[0].gun} gününde bu yerin 1 km yakınından geçiş verirdi. Gerçekte biraz daha seyrek tutabilir.${tips.deniz ? ' Arazi yüksekliği alınamadı; önerilen yer denize düşebilir, haritadan kontrol et.' : ''}</p>`);
   el.querySelectorAll('.item').forEach(b => b.onclick = () => { const p = tips[+b.dataset.i], c = p.t0 + 1800;
@@ -317,7 +317,7 @@ function analyse() { // kayıtlı izleri hedef saatteki Ay'a göre yere düşür
   }
   f.tracks = f.tracks.filter(t => t.near); drawPlan(); drawPast();
 }
-const lowTxt = f => !f.archive ? '' : Math.hypot(...local(S.spot.lat, S.spot.lon, 38.4, 27.1)) < 60000 ? ' İzmir çevresinde yaklaşık 4.300 metreden alçak uçuşlar geçmiş kayıtta yok; inen ve kalkan uçaklar sayılmıyor, onları Şimdi bölümünde izle.' : ' Alçak uçuşlar, özellikle inen ve kalkan uçaklar, geçmiş kayıtta eksik olabilir; onları Şimdi bölümünde izle.';
+const lowTxt = f => f.archive && f.low > 1500 ? ` Çevrende yaklaşık ${nf(Math.round(f.low/100)*100)} metreden alçak uçuşlar geçmiş kayıtta yok; inen ve kalkan uçaklar eksik kalıyor, onları Şimdi bölümünde izle.` : '';
 const recTxt = f => f.hours < 1 ? `${nf(f.hours*60)} dakikalık kayıt` : f.hours < 48 ? `${nf(f.hours)} saatlik kayıt` : `${nf(f.hours/24)} günlük kayıt`;
 function frame() { map.fitBounds(L.latLng(S.spot.lat, S.spot.lon).toBounds(S.reach*2000), { padding: [8, 8] }); }
 let planReq = 0;

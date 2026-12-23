@@ -58,16 +58,20 @@
   const km = (a, b, c, d) => Math.hypot((a-c)*111.2, (b-d)*111.3*Math.cos(a*Math.PI/180));
 
   // Geçmiş uçuş arşivi: günlük dosyalar (depoda veri/BENIOKU.md) saat saat bölünüp saklanır ki bir saat aralığı bütün günü açmadan okunsun.
-  const ARSIV_GUN = 60, ARSIV_UZAK = 100, DOSYA = /^iz_(-?[\d.]+)_(-?[\d.]+)_(\d{4}-\d\d-\d\d)\.json\.gz$/;
+  const ARSIV_GUN = 60, ARSIV_UZAK = 100, OTOMATIK = 30e6, SEYREK = 15, HESAP_NOKTA = 1.2e6, HESAP_SATIR = 1e5, DOSYA = /^iz_(-?[\d.]+)_(-?[\d.]+)_(\d{4}-\d\d-\d\d)\.json\.gz$/;
   const gunBasi = g => Date.parse(g + 'T00:00:00Z')/1000;
   const gunler = async () => (await bekle((await ac()).transaction('gunler').objectStore('gunler').getAll()));
   async function gunEkle(ad, yanit) {
     const d = await new Response(yanit.body.pipeThrough(new DecompressionStream('gzip'))).json(), t0 = gunBasi(d.day), saat = {};
     if (!sayi(t0) || !Array.isArray(d.tracks)) throw Error('arşiv dosyası bozuk');
-    for (const i of d.tracks) for (const p of i.pts) (saat[Math.max(0, Math.min(23, Math.floor((p[0]-t0)/3600)))] ??= []).push([p[0], i.hex, i.cs || '', i.type || '', p[1], p[2], p[3]]);
+    let nokta = 0;
+    for (const i of d.tracks) { let son = -Infinity;
+      i.pts.forEach((p, j) => { // yoğun bölgelerde telefon yorulmasın: noktalar en az 15 sn arayla, izin sonu korunarak
+        if (p[0] - son < SEYREK && j < i.pts.length - 1) return; son = p[0]; nokta++;
+        (saat[Math.max(0, Math.min(23, Math.floor((p[0]-t0)/3600)))] ??= []).push([p[0], i.hex, i.cs || '', i.type || '', p[1], p[2], p[3]]); }); }
     const x = (await ac()).transaction(['iz', 'gunler'], 'readwrite'), s = x.objectStore('iz');
     for (const h in saat) s.put(saat[h], [ad, +h]);
-    x.objectStore('gunler').put({ ad, gun: d.day, lat: d.lat, lon: d.lon, n: d.tracks.length }); await bitti(x);
+    x.objectStore('gunler').put({ ad, gun: d.day, lat: d.lat, lon: d.lon, n: d.tracks.length, nokta }); await bitti(x);
   }
   async function eskileriSil() {
     const sinir = dk() - ARSIV_GUN*GUN, eski = (await gunler()).filter(g => gunBasi(g.gun) < sinir); if (!eski.length) return;
@@ -99,21 +103,28 @@
   const enYakin = (l, lat, lon) => l.map(b => ({ b, d: km(b.lat, b.lon, lat, lon) })).filter(x => x.d < ARSIV_UZAK).sort((a, b) => a.d - b.d)[0]?.b ?? null;
   // Seçili yere en yakın bölgenin günleri; komşu bölgeler aynı uçakları içerdiği için yalnızca biri kullanılır.
   const bolgeGunleri = (g, lat, lon) => { const b = enYakin(g, lat, lon); return b ? g.filter(x => x.lat === b.lat && x.lon === b.lon) : []; };
+  // Hesaba girecek günler: içinde iz olanlar, yeniden eskiye.
+  const doluGunler = (g, lat, lon) => bolgeGunleri(g, lat, lon).filter(x => x.n > 0).sort((a, b) => a.gun < b.gun ? 1 : -1);
+  let kalan = null; // yoğun bölgede kendiliğinden indirilmeyen eski günler: { n, mb }
+  const mb = b => (b/1e6).toLocaleString('tr-TR', { maximumFractionDigits: b < 1e7 ? 1 : 0 }) + ' MB';
   let esitlenen = '', esitleniyor = false, sonDeneme = 0, durum = '';
   async function esitle(elle) {
     if (esitleniyor) return; esitleniyor = true; let n = 0, degisti = false;
     try {
       await hazir; const b = await bolge(), et = b ? b.tag : '';
       if (!elle && et === esitlenen && dk() - sonDeneme < 3*3600) { esitleniyor = false; return; }
-      sonDeneme = dk(); esitlenen = et;
+      sonDeneme = dk(); esitlenen = et; kalan = null;
       if (!b) { durum = 'Bu yer için geçmiş uçuş arşivi yok. Şimdi bölümü burada da çalışır.'; esitleniyor = false; goster(); return; }
       durum = 'Yeni günler aranıyor…'; goster();
-      const s = await (await github('releases/tags/' + et)).json(), var_ = new Set((await gunler()).map(g => g.ad)), eksik = [];
-      for (let p = 1; p < 9; p++) { const l = await (await github(`releases/${s.id}/assets?per_page=100&page=${p}`)).json(); eksik.push(...l.filter(a => a.state === 'uploaded' && taze(a.name) && !var_.has(a.name))); if (l.length < 100) break; }
-      eksik.sort((a, b) => a.name < b.name ? 1 : -1); // en yeni gün önce
+      const s = await (await github('releases/tags/' + et)).json(), var_ = new Set((await gunler()).map(g => g.ad)), hepsi = [], eksik = [];
+      for (let p = 1; p < 9; p++) { const l = await (await github(`releases/${s.id}/assets?per_page=100&page=${p}`)).json(); hepsi.push(...l.filter(a => a.state === 'uploaded' && taze(a.name))); if (l.length < 100) break; }
+      let toplam = 0, bekleyen = 0, bekleyenB = 0; // en yeni gün önce; 30 MB'tan sonrası yalnızca kullanıcı isterse iner
+      for (const a of hepsi.sort((a, b) => a.name < b.name ? 1 : -1)) { toplam += a.size; if (var_.has(a.name)) continue; if (elle || toplam <= OTOMATIK) eksik.push(a); else { bekleyen++; bekleyenB += a.size; } }
+      if (bekleyen) kalan = { n: bekleyen, b: bekleyenB };
+      const boyut = eksik.reduce((t, a) => t + a.size, 0);
       for (const a of eksik) {
         const y = await bolge(); if ((y ? y.tag : '') !== et) { degisti = true; break; } // bu arada başka bölgede bir yer seçildi
-        durum = `İndiriliyor: ${n + 1}/${eksik.length} gün`; goster(); await gunEkle(a.name, await github(`dosya/${et}/${a.name}`)); n++; }
+        durum = `İndiriliyor: ${n + 1}/${eksik.length} gün, toplam ${mb(boyut)}`; goster(); await gunEkle(a.name, await github(`dosya/${et}/${a.name}`)); n++; }
       await eskileriSil(); durum = degisti ? '' : n ? `${n} yeni gün eklendi.` : 'Hepsi güncel.';
     } catch (e) { durum = /[.]$/.test(e.message) ? e.message : 'Yeni günler alınamadı.'; console.warn(e); }
     esitleniyor = false; goster(); if (n) yenile(); if (degisti) esitle();
@@ -125,7 +136,7 @@
     await hazir;
     const n = Math.floor(dk()), sure = t1 - t0, x = (await ac()).transaction(['an', 'iz', 'gunler']);
     const anlar = (await bekle(x.objectStore('an').getAll())).filter(p => km(p.lat, p.lon, lat, lon) < AYNI_BOLGE);
-    const arsiv = bolgeGunleri(await bekle(x.objectStore('gunler').getAll()), lat, lon), izS = x.objectStore('iz');
+    const arsiv = doluGunler(await bekle(x.objectStore('gunler').getAll()), lat, lon), izS = x.objectStore('iz');
     // Ay ne kadar alçaksa uçak o kadar uzakta olabilir; daha uzaktakiler bu noktanın çevresine düşmez.
     const yuk = Math.max(8, Math.min(...[t0, (t0+t1)/2, t1].map(t => moonAt(t, lat, lon, 0).alt))), menzil = Math.min(170, 60 + 13/Math.tan(yuk*Math.PI/180));
     const kutuda = u => km(u[4], u[5], lat, lon) <= menzil;
@@ -142,7 +153,7 @@
       return Math.max(Math.min(1, ars/sure), k < 0 ? 0 : y.length*ARALIK/sure);
     }
     for (let k = Math.max(0, Math.floor((t0 - n)/GUN)); k < Math.floor((t1 - n)/GUN) + ARSIV_GUN + 2; k++) {
-      if (t0 - k*GUN > n) continue;
+      if (t0 - k*GUN > n) continue; if (satir.length > HESAP_SATIR) break; // yoğun bölgede en yeni günler yeter
       kapsam += Math.min(1, await topla(k, t0 - k*GUN, t1 - k*GUN));
     }
     if (kapsam < 0.4) { mod = 'corridor'; satir = []; kullanilan.clear(); kapsam = await topla(0, n - GUN, n); }
@@ -154,14 +165,18 @@
       if (!u || t - u[0] > 240) { i = { k, hex, cs, type, pts: [] }; acik.set(an, i); izler.push(i); }
       i.cs ||= cs; i.pts.push([t, la, lo, al]);
     }
-    return { mode: mod, cover: kapsam, hours: arsiv.length*24 + anlar.length*ARALIK/3600, archive: kullanilan.size, tracks: izler.filter(i => i.pts.length > 1) };
+    // Çevredeki en alçak kayıt: arşivin alıcıları alçak uçuşları her yerde duymuyor.
+    const yakin = satir.filter(s => km(s[5], s[6], lat, lon) < 50).map(s => s[7]).sort((a, b) => a - b), alcak = yakin.length >= 100 ? yakin[Math.floor(yakin.length*0.01)] : null;
+    return { low: alcak, mode: mod, cover: kapsam, hours: arsiv.length*24 + anlar.length*ARALIK/3600, archive: kullanilan.size, tracks: izler.filter(i => i.pts.length > 1) };
   }
 
   // Günlük izler, en iyi zamanlar hesabı için: her gün, uçak başına zamana göre sıralı noktalar.
   async function gecmis(lat, lon) {
     await hazir;
     const x = (await ac()).transaction(['iz', 'gunler']), out = [];
-    for (const g of bolgeGunleri(await bekle(x.objectStore('gunler').getAll()), lat, lon)) {
+    let nokta = 0;
+    for (const g of doluGunler(await bekle(x.objectStore('gunler').getAll()), lat, lon)) {
+      nokta += g.nokta ?? g.n*25; if (nokta > HESAP_NOKTA) break;
       const by = new Map();
       for (const s of await bekle(x.objectStore('iz').getAll(IDBKeyRange.bound([g.ad, 0], [g.ad, 23])))) for (const u of s) { let i = by.get(u[1]); if (!i) by.set(u[1], i = { pts: [] }); i.pts.push([u[0], u[4], u[5], u[6]]); }
       for (const i of by.values()) i.pts.sort((a, b) => a[0] - b[0]);
@@ -176,9 +191,12 @@
   document.querySelector('footer').before(kutu);
   const oge = s => kutu.querySelector(s);
   async function goster() {
-    const l = bolgeGunleri(await gunler(), S.spot.lat, S.spot.lon).map(g => g.gun).sort(), son = l.length && new Date(gunBasi(l[l.length-1])*1000).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+    const hep = bolgeGunleri(await gunler(), S.spot.lat, S.spot.lon), l = hep.filter(g => g.n > 0).map(g => g.gun).sort(), son = l.length && new Date(gunBasi(l[l.length-1])*1000).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
     oge('summary').textContent = l.length ? `Buranın geçmiş uçuşları: ${l.length} gün, son gün ${son}` : 'Buranın geçmiş uçuşları: yok';
-    oge('#arsivDurum').textContent = durum || 'Yeni günler kendiliğinden iner.';
+    const bos = !l.length && hep.length > 0; window.arsivBos = bos;
+    oge('#arsivDurum').textContent = bos && !esitleniyor ? 'Bu bölgede arşivin alıcısı yok, geçmiş uçuş kaydedilmemiş. Şimdi bölümü burada da çalışabilir.'
+      : (durum || 'Yeni günler kendiliğinden iner.') + (kalan && !esitleniyor ? ` Burası yoğun bir bölge: ${kalan.n} eski gün daha var (${mb(kalan.b)}), istersen Wi-Fi'dayken indir.` : '');
+    oge('#arsivAl').textContent = kalan ? `${kalan.n} günü indir (${mb(kalan.b)})` : 'Şimdi güncelle';
     oge('#arsivAl').disabled = esitleniyor;
   }
   oge('#arsivAl').onclick = () => esitle(true);
