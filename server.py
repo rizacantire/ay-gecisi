@@ -5,7 +5,7 @@
 import hmac, json, math, os, re, socket, sqlite3, ssl, statistics, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DB = os.environ.get("DB_PATH", os.path.join(ROOT, "trafik.db"))
@@ -207,6 +207,15 @@ def ground(lat, lon):
     return {"h": msl + (g or 0), "msl": msl, "geoid": g}
 
 
+def search(q):
+    r = json.loads(get("https://nominatim.openstreetmap.org/search?" + urlencode({"q": q, "format": "jsonv2", "limit": 8, "accept-language": "tr"})))
+    out = []
+    for p in r:
+        name, _, rest = p["display_name"].partition(", ")
+        out.append({"name": name, "sub": rest, "lat": float(p["lat"]), "lon": float(p["lon"])})
+    return out
+
+
 def route(cs):
     def look():
         try:
@@ -270,6 +279,9 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/route":
                 cs = q.get("cs", "").upper()
                 return self.send(200, route(cs)) if re.fullmatch(r"[A-Z0-9]{3,8}", cs) else self.send(400, {"error": "cs"})
+            if u.path == "/api/search":
+                s = q.get("q", "").strip()[:100]
+                return self.send(200, search(s)) if len(s) > 1 else self.send(400, {"error": "q"})
             if not u.path.startswith("/api/"):
                 return self.send(404, {"error": "yok"})
             lat, lon = float(q["lat"]), float(q["lon"])

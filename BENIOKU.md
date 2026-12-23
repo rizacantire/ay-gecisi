@@ -8,7 +8,7 @@ Uçakların Ay'ın önünden geçişini nereden ve ne zaman çekebileceğini gö
 
 Trafik kaydı yalnızca sunucu çalışırken birikir (`trafik.db`, 21 gün, son kullanılan 3 bölge). Planla ve Geçmiş rotalar bu kayda dayanır.
 
-Uçak servislerine konum ~10 km'ye yuvarlanıp gönderilir. Yükseklik servisi noktayı ~100 m hassasiyetle, harita sunucusu görüntülenen bölgeyi görür.
+Uçak servislerine konum ~10 km'ye yuvarlanıp gönderilir. Yer aramasında yazdığın metin OpenStreetMap Nominatim'e gider. Yükseklik servisi noktayı ~100 m hassasiyetle, harita sunucusu görüntülenen bölgeyi görür.
 
 ## Android
 

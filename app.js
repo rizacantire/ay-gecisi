@@ -23,7 +23,7 @@ L.control.zoom({ position: 'topright' }).addTo(map);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
 const canvas = L.canvas({ padding: 0.3 }), layers = { now: L.layerGroup().addTo(map), plan: L.layerGroup(), past: L.layerGroup() };
 const me = L.circleMarker([S.spot.lat, S.spot.lon], { radius: 8, color: '#11161d', weight: 2, fillColor: '#f2e3b3', fillOpacity: 1 }).addTo(map).bindTooltip('Gözlem noktan');
-map.on('click', e => setSpot(e.latlng.lat, e.latlng.wrap().lng, false));
+map.on('click', e => { if (!$('#placeList').hidden) return closePlaces(); choosePlace({ lat: e.latlng.lat, lon: e.latlng.wrap().lng, name: 'Haritada seçilen yer' }, false); });
 new ResizeObserver(() => map.invalidateSize()).observe($('#map'));
 
 const groundCache = {};
@@ -36,23 +36,63 @@ function groundH(lat, lon) { // gelene kadar noktanınkini, o da yoksa 0'ı kull
   }
   return c ?? groundCache[S.spot.lat.toFixed(3) + ',' + S.spot.lon.toFixed(3)] ?? 0;
 }
-function setSpot(lat, lon, gps) {
+function setSpot(lat, lon, gps, name = '') {
   const moved = Math.hypot(...local(lat, lon, S.spot.lat, S.spot.lon));
-  S.spot = { lat, lon }; S.gps = gps; store.set('spot', S.spot); me.setLatLng([lat, lon]);
-  $('#gps').textContent = gps ? 'Konumdasın' : 'Konumum';
-  if (moved > 20000) S.acs = [];
+  S.spot = { lat, lon, name }; S.gps = gps; store.set('spot', S.spot); me.setLatLng([lat, lon]);
+  $('#gps').textContent = gps ? 'Konumdasın' : 'Konumum'; drawPlace();
+  if (moved > 20000) { S.acs = []; S.got = 0; }
   if (moved > 30 || !S.preds.length) { S.lock = null; compute(); }
   if (moved > 20000) poll();
-  if (moved > 300) { S.fc = null; S.tip = null; if (S.tab !== 'now') loadForecast(); if (S.tab === 'plan') loadTips(); }
+  if (moved > 300) { S.fc = null; S.tip = null; window.arsivYeri?.(); if (S.tab !== 'now') loadForecast(); if (S.tab === 'plan') loadTips(); }
 }
 let watch = null;
+const stopGps = () => { if (watch !== null) navigator.geolocation.clearWatch(watch); watch = null; };
+
+// Yer seçimi: arama, kayıtlı yerler ya da haritaya dokunma. Şimdi ve Planla seçili yere göre hesaplanır.
+const places = () => store.get('places', []), samePlace = (a, b) => Math.hypot(...local(a.lat, a.lon, b.lat, b.lon)) < 100;
+function choosePlace(p, move = true) {
+  stopGps(); note('gps', ''); closePlaces(); setSpot(p.lat, p.lon, false, p.name);
+  if (move) { map.setView([p.lat, p.lon], 12); if (S.tab !== 'now') frame(); }
+}
+function drawPlace() {
+  const n = S.gps ? 'Bulunduğun yer' : S.spot.name || (saved ? 'Seçili yer' : 'İzmir'), kept = places().some(p => samePlace(p, S.spot));
+  $('#placeQ').placeholder = n; $('#placeSave').textContent = kept ? '★' : '☆'; $('#placeSave').setAttribute('aria-label', kept ? 'Kayıtlı yerlerden çıkar' : 'Bu yeri kaydet');
+  $('#where').textContent = S.gps ? 'Bulunduğun yere göre hesaplanıyor.' : `${n} için hesaplanıyor; orada olduğun varsayılıyor.`;
+}
+let placeReq = 0;
+function closePlaces() { placeReq++; $('#placeList').hidden = true; $('#placeQ').value = ''; $('#placeQ').blur(); }
+function showPlaces(list, msg, stored) {
+  const el = $('#placeList'); el.hidden = false;
+  el.innerHTML = (stored ? '<div><button type="button" class="go" data-gps>Bulunduğum yer<small>GPS ile</small></button></div>' : '') + (msg ? `<p>${esc(msg)}</p>` : '')
+    + list.map((p, i) => `<div><button type="button" class="go" data-i="${i}">${esc(p.name)}${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</button>${stored ? `<button type="button" class="del" data-del="${i}" aria-label="${esc(p.name)} yerini sil">✕</button>` : ''}</div>`).join('')
+    + (stored ? '' : '<p>Arama: © OpenStreetMap</p>');
+  el.onclick = e => { const b = e.target.closest('button'); if (!b) return;
+    if ('gps' in b.dataset) { closePlaces(); $('#gps').click(); }
+    else if (b.dataset.del) { store.set('places', list.filter((_, i) => i !== +b.dataset.del)); drawPlace(); stockPlaces(); }
+    else choosePlace(list[+b.dataset.i]); };
+}
+const stockPlaces = () => showPlaces(places(), places().length ? '' : 'Yer adı yazıp ara ya da haritaya dokun. ☆ ile kaydettiğin yerler burada durur.', true);
+$('#placeQ').onfocus = () => { if ($('#placeList').hidden) stockPlaces(); };
+$('#placeQ').oninput = e => { if (!e.target.value) { placeReq++; stockPlaces(); } };
+$('#place').onsubmit = async e => {
+  e.preventDefault(); const q = $('#placeQ').value.trim(); if (q.length < 2) return; const id = ++placeReq;
+  const c = /^(-?\d{1,2}(?:\.\d+)?)[,\s]+(-?\d{1,3}(?:\.\d+)?)$/.exec(q); // "38.32, 26.30" gibi koordinat
+  if (c && Math.abs(c[1]) <= 85 && Math.abs(c[2]) <= 180) return choosePlace({ lat: +c[1], lon: +c[2], name: q });
+  showPlaces([], 'Aranıyor…');
+  try { const l = await api('/api/search?q=' + encodeURIComponent(q)); if (id === placeReq) showPlaces(l, l.length ? '' : 'Bulunamadı. İl ya da ilçe adını ekleyip yeniden dene.'); }
+  catch { if (id === placeReq) showPlaces([], 'Arama yapılamadı. Bağlantını kontrol et ya da haritaya dokunarak seç.'); }
+};
+$('#placeSave').onclick = () => {
+  const l = places(), i = l.findIndex(p => samePlace(p, S.spot));
+  if (i >= 0) l.splice(i, 1); else l.unshift({ lat: S.spot.lat, lon: S.spot.lon, name: S.spot.name && S.spot.name !== 'Haritada seçilen yer' ? S.spot.name : `${nf(S.spot.lat, 3)}° ${nf(S.spot.lon, 3)}°` });
+  store.set('places', l.slice(0, 30)); drawPlace(); if (!$('#placeList').hidden) stockPlaces();
+};
 $('#gps').onclick = () => {
   if (!navigator.geolocation || !isSecureContext) return note('gps', 'Konum izni yalnızca https adresinde çalışır. Yerini haritaya dokunarak seçebilirsin.');
-  if (watch !== null) navigator.geolocation.clearWatch(watch);
+  stopGps();
   $('#gps').textContent = 'Aranıyor…'; let first = true;
   watch = navigator.geolocation.watchPosition(p => {
     note('gps', '');
-    if (!first && !S.gps) { navigator.geolocation.clearWatch(watch); watch = null; return; } // kullanıcı başka nokta seçti
     setSpot(p.coords.latitude, p.coords.longitude, true);
     if (first) map.setView([S.spot.lat, S.spot.lon], 12); first = false;
   }, () => { $('#gps').textContent = 'Konumum'; note('gps', 'Konum alınamadı. Yerini haritaya dokunarak seçebilirsin.'); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
@@ -77,19 +117,21 @@ function crossing(t, alt, up) { // sonraki yükseklik geçişi
 const whenTxt = t => { const d = new Date(t*1000), n = new Date(now()*1000); return (d.toDateString() === n.toDateString() ? 'bugün ' : 'yarın ') + clock(t); };
 function drawMoon() {
   const m = moonHere(now()); drawPhase(m);
-  $('#moon b').textContent = m.alt > 0 ? `Ay ${DIR[dirI(m.az)]} yönünde, ${nf(m.alt)}° yukarıda` : 'Ay şu an ufkun altında';
+  $('#moon b').textContent = `Ay %${nf(m.illum*100)} aydınlık`;
   const t = crossing(now(), 0, m.alt <= 0);
-  $('#moon span').textContent = `%${nf(m.illum*100)} aydınlık, ${phaseName(m)}` + (t ? `. ${m.alt > 0 ? 'Batış' : 'Doğuş'} ${whenTxt(t)}` : '');
+  $('#moon span').textContent = `${phaseName(m).replace(/^./, c => c.toLocaleUpperCase('tr'))}, ${m.alt > 0 ? `${DIR[dirI(m.az)]} yönünde ${nf(m.alt)}° yukarıda` : 'şu an ufkun altında'}` + (t ? `. ${m.alt > 0 ? 'Batış' : 'Doğuş'} ${whenTxt(t)}` : '');
 }
 
 // Canlı
 let polling = false;
+const moved20 = s => Math.hypot(...local(s.lat, s.lon, S.spot.lat, S.spot.lon)) > 20000;
 async function poll() {
   if (polling || document.hidden) return; polling = true;
   try {
     const s = S.spot, a = Date.now()/1000, d = await api(`/api/aircraft?lat=${s.lat.toFixed(2)}&lon=${s.lon.toFixed(2)}`), b = Date.now()/1000;
+    if (s !== S.spot && moved20(s)) { polling = false; return poll(); } // istek sürerken uzak bir yer seçildi
     S.offset = d.now - b + Math.min((b-a)/2, 1); S.acs = d.ac.filter(x => x.gs > 30 && x.track != null && x.alt > 600); S.got = Date.now(); note('live', ''); compute();
-  } catch { note('live', S.got ? `Uçak verisi ${Math.round((Date.now()-S.got)/1000)} saniyedir yenilenemiyor.` : 'Uçak verisi alınamadı, yeniden deneniyor.'); }
+  } catch { if (s !== S.spot && moved20(s)) { polling = false; return poll(); } note('live', S.got ? `Uçak verisi ${Math.round((Date.now()-S.got)/1000)} saniyedir yenilenemiyor.` : 'Uçak verisi alınamadı, yeniden deneniyor.'); }
   polling = false;
 }
 // Ölçülen yana sapma (sn, m): İzmir, 21 Aralık 2026, 14 dakikalık canlı kayıt; tahminlerin %75'i bunun altında kaldı.
@@ -195,7 +237,7 @@ function drawList() {
     b.innerHTML = `<div class="card"><h3>${T.here ? 'Burada kal' : `${distTxt(T.d)} ${DIR_TO[dirI(T.az)]} git`}${n > 1 ? `, ${n} uçak geçecek` : ''}</h3>
       <div class="count"><span id="cd"></span> <small>sonra, saat ${new Date(T.t*1000).toLocaleTimeString('tr-TR')}</small></div>
       <p><b>${esc(a.cs || a.reg || a.hex)}</b> ${esc(a.type)} <span data-cs="${esc(a.cs)}">${esc(routeTxt(a.cs))}</span></p>
-      <p>Geçiş yaklaşık ${nf(T.dur, 1)} saniye sürer.${T.size ? ` Uçak boyu / Ay çapı: %${nf(T.size*100)}.` : ''} İsabet şeridi ±${nf(T.half)} m, güven ${T.conf.label}, olası sapma ±${distTxt(T.conf.err)}.${T.conf.err > T.half*1.3 ? ' Yer değişebilir, son 2 dakikaya kadar takip et.' : ''}</p>
+      <p>Ay %${nf(moonHere(T.t).illum*100)} aydınlık. Geçiş yaklaşık ${nf(T.dur, 1)} saniye sürer.${T.size ? ` Uçak boyu / Ay çapı: %${nf(T.size*100)}.` : ''} İsabet şeridi ±${nf(T.half)} m, güven ${T.conf.label}, olası sapma ±${distTxt(T.conf.err)}.${T.conf.err > T.half*1.3 ? ' Yer değişebilir, son 2 dakikaya kadar takip et.' : ''}</p>
       <div class="acts">${T.here ? '' : `<a href="${maps(T)}" target="_blank" rel="noopener">Yol tarifi</a>`}<button id="beep" type="button" class="${S.beep ? 'on' : ''}" aria-pressed="${S.beep}">Sesli geri sayım</button></div></div>`;
     $('#beep').onclick = () => { S.beep = !S.beep; if (S.beep) { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); tone(660, .08); } drawList(); tick(); };
   }
@@ -244,12 +286,12 @@ async function loadTips() {
   drawTips();
 }
 const tipDay = t => { const i = Math.round((new Date(t*1000).setHours(0, 0, 0, 0)/1000 - midnight(0))/DAY); return i === 0 ? 'Bugün' : i === 1 ? 'Yarın' : new Date(t*1000).toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' }); };
-const tipWhere = p => { const [x, y] = local(p.lat, p.lon, S.spot.lat, S.spot.lon), d = Math.hypot(x, y); return d < 800 ? 'bulunduğun yer' : `${distTxt(d)} ${DIR[dirI((Math.atan2(x, y)/RAD + 360) % 360)]}`; };
+const tipWhere = p => { const [x, y] = local(p.lat, p.lon, S.spot.lat, S.spot.lon), d = Math.hypot(x, y); return d < 800 ? (S.gps ? 'bulunduğun yer' : 'seçili yer') : `${distTxt(d)} ${DIR[dirI((Math.atan2(x, y)/RAD + 360) % 360)]}`; };
 function drawTips() {
   const el = $('#tips'); if (!window.yerelApi || S.tab !== 'plan') { el.hidden = true; return; } el.hidden = false;
-  el.innerHTML = `<h2>En iyi zamanlar, ${S.reach} km çevrende</h2>` + (!tips ? '<p class="empty">Önümüzdeki 8 gün taranıyor…</p>' : tips.hata ? '<p class="empty">Hesaplanamadı. Planla\'yı yeniden açınca tekrar denenir.</p>'
-    : !tips.length ? `<p class="empty">${tips.gun < 3 ? 'Bu bölgenin geçmiş uçuş kaydı henüz yok ya da çok az.' : 'Önümüzdeki 8 günde karanlıkta tekrarlanan bir geçiş bulunamadı. Daha uzak bir mesafe seçebilirsin.'}</p>`
-    : tips.map((p, i) => `<button class="item ${S.tip === p ? 'on' : ''}" data-i="${i}"><b>${tipDay(p.t0)}, ${clock(p.t0)}-${clock(p.t1)}</b><b class="r">${p.gun}/${p.D} gün</b><span>${tipWhere(p)}, Ay ${nf(p.alt)}° yukarıda</span><span class="r">ort. ${nf(p.ort, 1)} uçak</span></button>`).join('')
+  el.innerHTML = `<h2>En iyi zamanlar, ${esc(S.gps ? 'bulunduğun yerin' : (S.spot.name || 'seçili yer') + ' için')} ${S.reach} km çevresi</h2>` + (!tips ? '<p class="empty">Önümüzdeki 8 gün taranıyor…</p>' : tips.hata ? '<p class="empty">Hesaplanamadı. Planla\'yı yeniden açınca tekrar denenir.</p>'
+    : !tips.length ? `<p class="empty">${tips.gun < 3 ? (window.arsivIniyor?.() ? 'Buranın geçmiş uçuşları indiriliyor…' : 'Buranın geçmiş uçuş kaydı henüz yok, bu yüzden en iyi zamanlar hesaplanamıyor. Aşağıda Ay\'ın o günkü yerini görebilirsin.') : 'Önümüzdeki 8 günde karanlıkta tekrarlanan bir geçiş bulunamadı. Daha uzak bir mesafe seçebilirsin.'}</p>`
+    : tips.map((p, i) => `<button class="item ${S.tip === p ? 'on' : ''}" data-i="${i}"><b>${tipDay(p.t0)}, ${clock(p.t0)}-${clock(p.t1)}</b><b class="r">${p.gun}/${p.D} gün</b><span>${tipWhere(p)}, Ay ${nf(p.alt)}° yukarıda, %${nf(moonHere(p.t0 + 1800).illum*100)} aydınlık</span><span class="r">ort. ${nf(p.ort, 1)} uçak</span></button>`).join('')
       + `<p class="empty">Örneğin ${tips[0].gun}/${tips[0].D}: aynı rotalar o saatteki Ay'a göre, geçmiş ${tips[0].D} günün ${tips[0].gun} gününde bu yerin 1 km yakınından geçiş verirdi. Gerçekte biraz daha seyrek tutabilir.${tips.deniz ? ' Arazi yüksekliği alınamadı; önerilen yer denize düşebilir, haritadan kontrol et.' : ''}</p>`);
   el.querySelectorAll('.item').forEach(b => b.onclick = () => { const p = tips[+b.dataset.i], c = p.t0 + 1800;
     S.day = Math.round((new Date(c*1000).setHours(0, 0, 0, 0)/1000 - midnight(0))/DAY); S.hour = Math.round((c - midnight(S.day))/1800); S.span = 1; paintSpan(); whenChanged(p); $('#planOut').scrollIntoView({ block: 'nearest' }); });
@@ -275,7 +317,7 @@ function analyse() { // kayıtlı izleri hedef saatteki Ay'a göre yere düşür
   }
   f.tracks = f.tracks.filter(t => t.near); drawPlan(); drawPast();
 }
-const lowTxt = f => f.archive ? ' İzmir çevresinde yaklaşık 4.300 metreden alçak uçuşlar geçmiş kayıtta yok; inen ve kalkan uçaklar sayılmıyor, onları Şimdi bölümünde izle.' : '';
+const lowTxt = f => !f.archive ? '' : Math.hypot(...local(S.spot.lat, S.spot.lon, 38.4, 27.1)) < 60000 ? ' İzmir çevresinde yaklaşık 4.300 metreden alçak uçuşlar geçmiş kayıtta yok; inen ve kalkan uçaklar sayılmıyor, onları Şimdi bölümünde izle.' : ' Alçak uçuşlar, özellikle inen ve kalkan uçaklar, geçmiş kayıtta eksik olabilir; onları Şimdi bölümünde izle.';
 const recTxt = f => f.hours < 1 ? `${nf(f.hours*60)} dakikalık kayıt` : f.hours < 48 ? `${nf(f.hours)} saatlik kayıt` : `${nf(f.hours/24)} günlük kayıt`;
 function frame() { map.fitBounds(L.latLng(S.spot.lat, S.spot.lon).toBounds(S.reach*2000), { padding: [8, 8] }); }
 let planReq = 0;
@@ -296,18 +338,18 @@ async function drawPlan() {
     if (id !== planReq || S.fc !== f) return; best = l.find((_, i) => !(z[i] <= 0)) ?? null;
   }
   const thin = f.mode === 'corridor', basis = thin ? `Bu saat için henüz yeterli geçmiş yok. ${recTxt(f)}, günün başka saatlerinden de yararlanılarak kullanıldı; kabaca bir koridor tahmini.` : `Aynı saatin ${nf(f.cover, f.cover < 3 ? 1 : 0)} günlük kaydına dayanıyor.${lowTxt(f)}`;
-  if (f.mode === 'corridor' && f.hours < 1) { $('#planOut').innerHTML = `<div class="card"><h3>Trafik kaydı yeni başladı</h3><p>${recTxt(f)} var; sayı vermek için en az bir saat gerekiyor. Haritadaki çizgiler, şimdiye kadar geçen uçakların seçtiğin saatteki Ay'a göre yeri.</p></div>`; return; }
+  if (f.mode === 'corridor' && f.hours < 1) { $('#planOut').innerHTML = `<div class="card"><h3>Buranın geçmiş uçuş kaydı henüz yok</h3><p>Bu yüzden bölge ve sayı verilemiyor. Uygulama burası seçiliyken geçen uçakları kaydeder; en az bir saatlik kayıttan sonra kaba bir tahmin çıkar. O saatte Şimdi bölümü burada da çalışır.</p></div>`; return; }
   if (tip) {
     L.circle([tip.lat, tip.lon], { radius: 1000, color: '#ff8f6b', weight: 3, fillOpacity: .3, interactive: false }).addTo(g);
     $('#planOut').innerHTML = `<div class="card"><h3>Önerilen bölge: ${tipWhere(tip)}</h3>
       <div class="count">${tip.gun}/${tip.D} <small>geçmiş günde, haritadaki 1 km'lik daireden geçiş var</small></div>
-      <p>${tipDay(tip.t0)} ${clock(tip.t0)}-${clock(tip.t1)} arası, günde ortalama ${nf(tip.ort, 1)} uçak.${lowTxt(f)} Tam duracağın yer uçaktan ancak 2-3 dakika önce netleşir; bölgeye erken varıp Şimdi bölümünü aç.</p><div class="acts"><a href="${maps(tip)}" target="_blank" rel="noopener">Yol tarifi</a></div></div>`;
+      <p>${tipDay(tip.t0)} ${clock(tip.t0)}-${clock(tip.t1)} arası, günde ortalama ${nf(tip.ort, 1)} uçak. Ay %${nf(moonHere(tip.t0 + 1800).illum*100)} aydınlık.${lowTxt(f)} Tam duracağın yer uçaktan ancak 2-3 dakika önce netleşir; bölgeye erken varıp Şimdi bölümünü aç.</p><div class="acts"><a href="${maps(tip)}" target="_blank" rel="noopener">Yol tarifi</a></div></div>`;
     return;
   }
   if (!best || f.cover <= 0) { $('#planOut').innerHTML = `<div class="card"><h3>Bu bölgede henüz geçiş kaydı yok</h3><p>${recTxt(f)} var. Kayıt sürdükçe tahmin oluşur.</p></div>`; return; }
   const p = fromLocal(best.x, best.y, S.spot.lat, S.spot.lon), rate = best.n/f.cover, az = (Math.atan2(best.x, best.y)/RAD + 360) % 360;
   L.rectangle([Object.values(fromLocal(best.x-500, best.y-500, S.spot.lat, S.spot.lon)), Object.values(fromLocal(best.x+500, best.y+500, S.spot.lat, S.spot.lon))], { color: '#ff8f6b', weight: 3, fillOpacity: .3, interactive: false }).addTo(g);
-  $('#planOut').innerHTML = `<div class="card"><h3>En iyi bölge ${best.d < 800 ? 'bulunduğun yer' : `${distTxt(best.d)} ${DIR[dirI(az)]} yönünde`}</h3>
+  $('#planOut').innerHTML = `<div class="card"><h3>En iyi bölge ${best.d < 800 ? (S.gps ? 'bulunduğun yer' : 'seçili yer') : `${distTxt(best.d)} ${DIR[dirI(az)]} yönünde`}</h3>
     <div class="count">${nf(rate, rate < 10 ? 1 : 0)} <small>uçak, bu zaman aralığında 1 km'lik alandan</small></div>
     <p>${basis} Tam duracağın yer uçaktan ancak 2-3 dakika önce netleşir; bölgeye erken varıp Şimdi bölümünü aç.</p><div class="acts"><a href="${maps(p)}" target="_blank" rel="noopener">Yol tarifi</a></div></div>`;
 }
@@ -340,6 +382,6 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   if (S.tab === 'now') compute(); else { drawWhen(); if (!S.fc) loadForecast(); }
   drawTips(); if (S.tab === 'plan') loadTips();
 });
-bestHour(); drawMoon(); compute(); poll();
+drawPlace(); bestHour(); drawMoon(); compute(); poll();
 setInterval(poll, 10000); setInterval(tick, 200); setInterval(drawMoon, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { drawMoon(); poll(); } });

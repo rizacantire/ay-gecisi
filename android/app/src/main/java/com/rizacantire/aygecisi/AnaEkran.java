@@ -39,7 +39,7 @@ import java.util.Set;
 public class AnaEkran extends Activity {
     private static final String SITE = "appassets.androidplatform.net"; // Android'in uygulama içi sayfalar için ayırdığı ad
     private static final Set<String> KAYNAKLAR = Set.of("opendata.adsb.fi", "api.adsb.lol", "api.open-meteo.com",
-            "geographiclib.sourceforge.io", "api.adsbdb.com");
+            "geographiclib.sourceforge.io", "api.adsbdb.com", "nominatim.openstreetmap.org");
     private static final int AZAMI = 8 << 20, KAMERA = 1, KONUM = 2;
 
     private static long sonYenileme = -60000;
@@ -166,7 +166,7 @@ public class AnaEkran extends Activity {
             if (!SITE.equals(u.getHost())) return null;
             String yol = u.getPath() == null ? "/" : u.getPath();
             if (yol.equals("/vekil")) return vekil(u.getQueryParameter("u"));
-            if (yol.equals("/github")) return github(u.getQueryParameter("yol"), r.getRequestHeaders());
+            if (yol.equals("/github")) return github(u.getQueryParameter("yol"));
             try {
                 String ad = yol.equals("/") ? "index.html" : yol.substring(1);
                 return new WebResourceResponse(tur(ad), ad.endsWith(".png") ? null : "utf-8", getAssets().open(ad));
@@ -186,17 +186,16 @@ public class AnaEkran extends Activity {
                 new ByteArrayInputStream(metin.getBytes(StandardCharsets.UTF_8)));
     }
 
-    private static final String DEPO = "https://api.github.com/repos/rizacantire/ay-gecisi/";
+    private static final String DEPO = "https://api.github.com/repos/rizacantire/ay-gecisi/", DOSYA = "https://github.com/rizacantire/ay-gecisi/releases/download/";
 
     /** Arşiv günlerini herkese açık depodan okur. */
-    private WebResourceResponse github(String yol, Map<String, String> basliklar) {
-        boolean ham = false;
-        for (Map.Entry<String, String> b : basliklar.entrySet()) ham |= b.getKey().equalsIgnoreCase("X-Ham") && "1".equals(b.getValue());
-        if (yol == null || !yol.matches("releases/(tags/veri|\\d+/assets\\?per_page=100&page=\\d|assets/\\d+)")) return yanit(403, "izinsiz yol");
+    private WebResourceResponse github(String yol) {
+        if (yol == null || !yol.matches("releases/(tags/veri[\\w.-]*|\\d+/assets\\?per_page=100&page=\\d)|dosya/veri[\\w.-]*/[\\w.-]+")) return yanit(403, "izinsiz yol");
+        boolean dosya = yol.startsWith("dosya/"); // dosyalar API dışından iner, saatlik istek sınırına sayılmaz
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(DEPO + yol).openConnection();
-            c.setRequestProperty("Accept", ham ? "application/octet-stream" : "application/vnd.github+json");
+            c = (HttpURLConnection) new URL(dosya ? DOSYA + yol.substring(6) : DEPO + yol).openConnection();
+            c.setRequestProperty("Accept", dosya ? "application/octet-stream" : "application/vnd.github+json");
             c.setRequestProperty("User-Agent", "moon-transit-planner/1.0");
             c.setConnectTimeout(8000);
             c.setReadTimeout(20000);

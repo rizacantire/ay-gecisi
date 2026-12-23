@@ -15,7 +15,14 @@
   <div id="moon"><b>Ay hesaplanıyor</b><span></span></div>
   <button id="gps" type="button">Konumum</button>
 </header>
-<div id="map" aria-label="Harita: gözlem noktası seçmek için dokun"></div>
+<div id="mapWrap">
+  <div id="map" aria-label="Harita: gözlem noktası seçmek için dokun"></div>
+  <form id="place" role="search">
+    <input id="placeQ" type="search" enterkeyhint="search" autocomplete="off" aria-label="Hesaplanacak yer" placeholder="Yer ara ya da haritaya dokun">
+    <button id="placeSave" type="button" aria-label="Bu yeri kaydet">☆</button>
+    <div id="placeList" hidden></div>
+  </form>
+</div>
 <main>
   <nav role="tablist">
     <button role="tab" data-tab="now" aria-selected="true">Şimdi</button>
@@ -24,6 +31,7 @@
   </nav>
   <div id="note" role="status" hidden></div>
   <section id="now">
+    <p id="where" class="empty"></p>
     <div class="row"><span>Ulaşım</span><div class="seg" id="speed">
       <button data-v="1" type="button">Yürüyerek</button><button data-v="8" type="button">Arabayla</button></div></div>
     <div id="best"></div>

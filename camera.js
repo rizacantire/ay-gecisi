@@ -78,7 +78,7 @@ function frameCam() {
       x.setLineDash([]); disc(g, '#ff8f6b'); text(`Ay, ${mmss(best.t - t)} sonra`, g.x, g.y - r - 8, '#ff8f6b');
     }
   }
-  if (!q.behind && q.x > 0 && q.x < w && q.y > 60 && q.y < h - 130) { x.strokeStyle = '#f2e3b3'; x.lineWidth = 2; x.beginPath(); x.arc(q.x, q.y, r, 0, 7); x.stroke(); disc(q, '#f2e3b3'); text('Ay şimdi', q.x, q.y + r + 18, '#f2e3b3'); }
+  if (!q.behind && q.x > 0 && q.x < w && q.y > 60 && q.y < h - 130) { x.strokeStyle = '#f2e3b3'; x.lineWidth = 2; x.beginPath(); x.arc(q.x, q.y, r, 0, 7); x.stroke(); disc(q, '#f2e3b3'); text(`Ay şimdi, %${nf(m.illum*100)}`, q.x, q.y + r + 18, '#f2e3b3'); }
   else { // ekran dışındaki Ay'a ok
     const dx = q.behind ? q.x : q.x - w/2, dy = q.behind ? -q.y : q.y - h/2, k = Math.atan2(dy, dx), ox = w/2 + Math.cos(k)*Math.min(w, h)*.36, oy = h/2 + Math.sin(k)*Math.min(w, h)*.36;
     x.save(); x.translate(ox, oy); x.rotate(k); x.fillStyle = '#f2e3b3'; x.beginPath(); x.moveTo(18, 0); x.lineTo(-10, -12); x.lineTo(-10, 12); x.fill(); x.restore(); text('Ay bu yönde', ox, oy + 32, '#f2e3b3');

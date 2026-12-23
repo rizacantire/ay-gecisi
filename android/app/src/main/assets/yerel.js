@@ -58,7 +58,7 @@
   const km = (a, b, c, d) => Math.hypot((a-c)*111.2, (b-d)*111.3*Math.cos(a*Math.PI/180));
 
   // Geçmiş uçuş arşivi: günlük dosyalar (depoda veri/BENIOKU.md) saat saat bölünüp saklanır ki bir saat aralığı bütün günü açmadan okunsun.
-  const ARSIV_GUN = 60, DOSYA = /^iz_(-?[\d.]+)_(-?[\d.]+)_(\d{4}-\d\d-\d\d)\.json\.gz$/;
+  const ARSIV_GUN = 60, ARSIV_UZAK = 100, DOSYA = /^iz_(-?[\d.]+)_(-?[\d.]+)_(\d{4}-\d\d-\d\d)\.json\.gz$/;
   const gunBasi = g => Date.parse(g + 'T00:00:00Z')/1000;
   const gunler = async () => (await bekle((await ac()).transaction('gunler').objectStore('gunler').getAll()));
   async function gunEkle(ad, yanit) {
@@ -82,23 +82,41 @@
     return n;
   }
   const hazir = paketi().catch(e => { console.warn('paket arşivi okunamadı', e); return 0; });
-  async function github(yol, ham) {
-    const r = await fetch('/github?yol=' + encodeURIComponent(yol), { headers: { 'X-Ham': ham ? '1' : '' } });
+  async function github(yol) {
+    const r = await fetch('/github?yol=' + encodeURIComponent(yol));
     if (r.ok) return r;
     throw Error(r.status === 404 ? 'Geçmiş uçuş deposu herkese açık değil, yeni günler alınamadı.' : r.status === 403 || r.status === 429 ? 'GitHub saatlik sınırına ulaşıldı, sonra yeniden denenecek.' : 'GitHub\'a ulaşılamadı.');
   }
-  let esitleniyor = false, sonDeneme = 0, durum = '';
+  // Seçili yere en yakın arşiv bölgesi. Bölge listesi yoksa ya da yer hepsine uzaksa null.
+  let bolgeler = null, bolgeZamani = 0;
+  async function bolge() {
+    if (!bolgeler || dk() - bolgeZamani > 6*3600) {
+      try { bolgeler = await (await github('dosya/veri/bolgeler.json')).json(); bolgeZamani = dk(); localStorage.setItem('bolgeler', JSON.stringify(bolgeler)); }
+      catch { bolgeler = JSON.parse(localStorage.getItem('bolgeler') || 'null') || [{ lat: 38.4, lon: 27.1, km: 150, tag: 'veri' }]; }
+    }
+    return enYakin(bolgeler, S.spot.lat, S.spot.lon);
+  }
+  const enYakin = (l, lat, lon) => l.map(b => ({ b, d: km(b.lat, b.lon, lat, lon) })).filter(x => x.d < ARSIV_UZAK).sort((a, b) => a.d - b.d)[0]?.b ?? null;
+  // Seçili yere en yakın bölgenin günleri; komşu bölgeler aynı uçakları içerdiği için yalnızca biri kullanılır.
+  const bolgeGunleri = (g, lat, lon) => { const b = enYakin(g, lat, lon); return b ? g.filter(x => x.lat === b.lat && x.lon === b.lon) : []; };
+  let esitlenen = '', esitleniyor = false, sonDeneme = 0, durum = '';
   async function esitle(elle) {
-    if (esitleniyor || !elle && dk() - sonDeneme < 3*3600) return; esitleniyor = true; sonDeneme = dk(); let n = 0;
+    if (esitleniyor) return; esitleniyor = true; let n = 0, degisti = false;
     try {
-      await hazir; durum = 'Yeni günler aranıyor…'; goster();
-      const s = await (await github('releases/tags/veri')).json(), var_ = new Set((await gunler()).map(g => g.ad)), eksik = [];
+      await hazir; const b = await bolge(), et = b ? b.tag : '';
+      if (!elle && et === esitlenen && dk() - sonDeneme < 3*3600) { esitleniyor = false; return; }
+      sonDeneme = dk(); esitlenen = et;
+      if (!b) { durum = 'Bu yer için geçmiş uçuş arşivi yok. Şimdi bölümü burada da çalışır.'; esitleniyor = false; goster(); return; }
+      durum = 'Yeni günler aranıyor…'; goster();
+      const s = await (await github('releases/tags/' + et)).json(), var_ = new Set((await gunler()).map(g => g.ad)), eksik = [];
       for (let p = 1; p < 9; p++) { const l = await (await github(`releases/${s.id}/assets?per_page=100&page=${p}`)).json(); eksik.push(...l.filter(a => a.state === 'uploaded' && taze(a.name) && !var_.has(a.name))); if (l.length < 100) break; }
       eksik.sort((a, b) => a.name < b.name ? 1 : -1); // en yeni gün önce
-      for (const a of eksik) { durum = `İndiriliyor: ${n + 1}/${eksik.length} gün`; goster(); await gunEkle(a.name, await github('releases/assets/' + a.id, true)); n++; }
-      await eskileriSil(); durum = n ? `${n} yeni gün eklendi.` : 'Hepsi güncel.';
+      for (const a of eksik) {
+        const y = await bolge(); if ((y ? y.tag : '') !== et) { degisti = true; break; } // bu arada başka bölgede bir yer seçildi
+        durum = `İndiriliyor: ${n + 1}/${eksik.length} gün`; goster(); await gunEkle(a.name, await github(`dosya/${et}/${a.name}`)); n++; }
+      await eskileriSil(); durum = degisti ? '' : n ? `${n} yeni gün eklendi.` : 'Hepsi güncel.';
     } catch (e) { durum = /[.]$/.test(e.message) ? e.message : 'Yeni günler alınamadı.'; console.warn(e); }
-    esitleniyor = false; goster(); if (n) yenile();
+    esitleniyor = false; goster(); if (n) yenile(); if (degisti) esitle();
   }
   const yenile = () => { S.fc = null; tipKey = null; if (S.tab !== 'now') loadForecast(); if (S.tab === 'plan') loadTips(); };
 
@@ -107,7 +125,7 @@
     await hazir;
     const n = Math.floor(dk()), sure = t1 - t0, x = (await ac()).transaction(['an', 'iz', 'gunler']);
     const anlar = (await bekle(x.objectStore('an').getAll())).filter(p => km(p.lat, p.lon, lat, lon) < AYNI_BOLGE);
-    const arsiv = (await bekle(x.objectStore('gunler').getAll())).filter(g => km(g.lat, g.lon, lat, lon) < AYNI_BOLGE), izS = x.objectStore('iz');
+    const arsiv = bolgeGunleri(await bekle(x.objectStore('gunler').getAll()), lat, lon), izS = x.objectStore('iz');
     // Ay ne kadar alçaksa uçak o kadar uzakta olabilir; daha uzaktakiler bu noktanın çevresine düşmez.
     const yuk = Math.max(8, Math.min(...[t0, (t0+t1)/2, t1].map(t => moonAt(t, lat, lon, 0).alt))), menzil = Math.min(170, 60 + 13/Math.tan(yuk*Math.PI/180));
     const kutuda = u => km(u[4], u[5], lat, lon) <= menzil;
@@ -143,7 +161,7 @@
   async function gecmis(lat, lon) {
     await hazir;
     const x = (await ac()).transaction(['iz', 'gunler']), out = [];
-    for (const g of (await bekle(x.objectStore('gunler').getAll())).filter(g => km(g.lat, g.lon, lat, lon) < AYNI_BOLGE)) {
+    for (const g of bolgeGunleri(await bekle(x.objectStore('gunler').getAll()), lat, lon)) {
       const by = new Map();
       for (const s of await bekle(x.objectStore('iz').getAll(IDBKeyRange.bound([g.ad, 0], [g.ad, 23])))) for (const u of s) { let i = by.get(u[1]); if (!i) by.set(u[1], i = { pts: [] }); i.pts.push([u[0], u[4], u[5], u[6]]); }
       for (const i of by.values()) i.pts.sort((a, b) => a[0] - b[0]);
@@ -158,14 +176,16 @@
   document.querySelector('footer').before(kutu);
   const oge = s => kutu.querySelector(s);
   async function goster() {
-    const l = (await gunler()).map(g => g.gun).sort(), son = l.length && new Date(gunBasi(l[l.length-1])*1000).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-    oge('summary').textContent = l.length ? `Geçmiş uçuşlar: ${l.length} gün, son gün ${son}` : 'Geçmiş uçuşlar: henüz yok';
+    const l = bolgeGunleri(await gunler(), S.spot.lat, S.spot.lon).map(g => g.gun).sort(), son = l.length && new Date(gunBasi(l[l.length-1])*1000).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+    oge('summary').textContent = l.length ? `Buranın geçmiş uçuşları: ${l.length} gün, son gün ${son}` : 'Buranın geçmiş uçuşları: yok';
     oge('#arsivDurum').textContent = durum || 'Yeni günler kendiliğinden iner.';
     oge('#arsivAl').disabled = esitleniyor;
   }
   oge('#arsivAl').onclick = () => esitle(true);
   addEventListener('load', async () => { goster(); const n = await hazir; await eskileriSil().catch(() => {}); goster(); if (n) yenile(); esitle(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) esitle(); });
+  let yerT; window.arsivYeri = () => { clearTimeout(yerT); yerT = setTimeout(() => { if (!esitleniyor) durum = ''; goster(); esitle(); }, 500); };
+  window.arsivIniyor = () => esitleniyor;
 
   async function sakli(k, yap) {
     const v = localStorage.getItem('c:' + k); if (v !== null) return JSON.parse(v);
@@ -178,6 +198,9 @@
     const geoid = await sakli(`g${gl},${go}`, async () => { const m = /EGM2008<\/a>\s*=\s*<font color="blue">(-?[\d.]+)/.exec(await (await vekil(`https://geographiclib.sourceforge.io/cgi-bin/GeoidEval?input=${gl}+${go}`)).text()); if (!m) throw Error('jeoit'); return +m[1]; }).catch(() => null);
     return { h: msl + (geoid || 0), msl, geoid };
   }
+  // Yer arama: yalnızca kullanıcı aramayı başlatınca, OpenStreetMap Nominatim.
+  const ara = async q => (await (await vekil('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=tr&q=' + encodeURIComponent(q))).json())
+    .map(p => { const [ad, ...kalan] = p.display_name.split(', '); return { name: ad, sub: kalan.join(', '), lat: +p.lat, lon: +p.lon }; });
   // Çok noktanın deniz seviyesinden yüksekliği, tek istekte 100 nokta. Sonuçlar ~100 m'lik kareyle saklanır.
   let kot = null;
   async function kotlar(l) {
@@ -202,6 +225,7 @@
     if (u.pathname === '/api/aircraft') { const d = await ucaklar(lat, lon); return { ...d, now: d.now + dk() - d.fetched }; }
     if (u.pathname === '/api/ground') return zemin(lat, lon);
     if (u.pathname === '/api/forecast') return tahmin(lat, lon, q('from'), q('to'));
+    if (u.pathname === '/api/search') return ara(u.searchParams.get('q').slice(0, 100));
     if (u.pathname === '/api/history') return gecmis(lat, lon);
     if (u.pathname === '/api/heights') return kotlar(u.searchParams.get('p').split(';').map(q => q.split(',').map(Number)));
     if (u.pathname === '/api/route') return sefer(u.searchParams.get('cs'));
