@@ -1,8 +1,7 @@
 name: Günlük uçak verisi
 on:
-  schedule:            # arşiv ertesi gün 03:30 UTC dolayında yayımlanıyor; ikinci saat gecikirse diye
-    - cron: "17 5 * * *"
-    - cron: "17 11 * * *"
+  schedule:            # GitHub zamanlı çalışmaları saatlerce geciktirebiliyor; eksik gün yoksa çalışma birkaç saniyede biter
+    - cron: "23 */2 * * *"
   workflow_dispatch:
     inputs:
       lat: {description: "Yeni bölgenin enlemi (boşsa bölge değişmez)", required: false}
