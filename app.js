@@ -57,6 +57,7 @@ function choosePlace(p, move = true) {
 function drawPlace() {
   const n = S.gps ? 'Bulunduğun yer' : S.spot.name || (saved ? 'Seçili yer' : 'İzmir'), kept = places().some(p => samePlace(p, S.spot));
   $('#placeQ').placeholder = n; $('#placeSave').textContent = kept ? '★' : '☆'; $('#placeSave').setAttribute('aria-label', kept ? 'Kayıtlı yerlerden çıkar' : 'Bu yeri kaydet');
+  $('#fr24 a').href = `https://www.flightradar24.com/${S.spot.lat.toFixed(2)},${S.spot.lon.toFixed(2)}/10`; // yalnızca bağlantı: oradan veri çekilmez
   $('#where').textContent = S.gps ? 'Bulunduğun yere göre hesaplanıyor.' : `${n} için hesaplanıyor; orada olduğun varsayılıyor.`;
 }
 let placeReq = 0;

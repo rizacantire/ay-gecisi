@@ -38,3 +38,4 @@ h2{font-size:15px;font-weight:600;color:var(--dim);margin:20px 0 4px}
 #placeList p{margin:0;padding:12px;color:var(--dim);font-size:14px}#placeList div{display:flex;border-bottom:1px solid var(--line)}#placeList div:last-child{border:0}
 #placeList button{border:0;border-radius:0;text-align:left;padding:8px 12px}#placeList .go{flex:1;min-width:0}#placeList .go small{display:block;color:var(--dim)}#placeList .del{color:var(--dim)}
 #camBar #camWarn{color:var(--hit)}
+#fr24{margin-top:20px}#fr24 a{display:grid;place-items:center;min-height:44px;border:1px solid var(--line);border-radius:8px;color:inherit;text-decoration:none}#fr24 p{margin:8px 0 0;color:var(--dim);font-size:14px}
