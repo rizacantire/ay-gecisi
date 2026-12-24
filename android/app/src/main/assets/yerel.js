@@ -243,6 +243,7 @@
     if (u.pathname === '/api/aircraft') { const d = await ucaklar(lat, lon); return { ...d, now: d.now + dk() - d.fetched }; }
     if (u.pathname === '/api/ground') return zemin(lat, lon);
     if (u.pathname === '/api/forecast') return tahmin(lat, lon, q('from'), q('to'));
+    if (u.pathname === '/api/device') return (await fetch(`/cihaz?lat=${lat}&lon=${lon}`)).json();
     if (u.pathname === '/api/search') return ara(u.searchParams.get('q').slice(0, 100));
     if (u.pathname === '/api/history') return gecmis(lat, lon);
     if (u.pathname === '/api/heights') return kotlar(u.searchParams.get('p').split(';').map(q => q.split(',').map(Number)));

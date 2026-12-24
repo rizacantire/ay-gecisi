@@ -7,10 +7,15 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.hardware.GeomagneticField;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.util.SizeF;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -32,6 +37,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -166,6 +172,7 @@ public class AnaEkran extends Activity {
             if (!SITE.equals(u.getHost())) return null;
             String yol = u.getPath() == null ? "/" : u.getPath();
             if (yol.equals("/vekil")) return vekil(u.getQueryParameter("u"));
+            if (yol.equals("/cihaz")) return cihaz(u.getQueryParameter("lat"), u.getQueryParameter("lon"));
             if (yol.equals("/github")) return github(u.getQueryParameter("yol"));
             try {
                 String ad = yol.equals("/") ? "index.html" : yol.substring(1);
@@ -184,6 +191,31 @@ public class AnaEkran extends Activity {
     private static WebResourceResponse yanit(int kod, String metin) {
         return new WebResourceResponse("text/plain", "utf-8", kod, kod == 200 ? "OK" : "Hata", Map.of("Cache-Control", "no-store"),
                 new ByteArrayInputStream(metin.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** decl: pusula kuzeyi ile gerçek kuzey arasındaki açı (derece, doğu artı). fov: arka kameranın uzun kenar görüş açısı, bilinmiyorsa 0. */
+    private WebResourceResponse cihaz(String enlem, String boylam) {
+        try {
+            float decl = new GeomagneticField(Float.parseFloat(enlem), Float.parseFloat(boylam), 0, System.currentTimeMillis()).getDeclination();
+            return yanit(200, String.format(Locale.ROOT, "{\"decl\":%.2f,\"fov\":%.1f}", decl, gorusAcisi()));
+        } catch (RuntimeException e) {
+            return yanit(400, "geçersiz konum");
+        }
+    }
+
+    private double gorusAcisi() {
+        try {
+            CameraManager m = getSystemService(CameraManager.class);
+            for (String id : m.getCameraIdList()) { // ilk arka kamera: sayfanın da açtığı ana kamera
+                CameraCharacteristics k = m.getCameraCharacteristics(id);
+                Integer yon = k.get(CameraCharacteristics.LENS_FACING);
+                SizeF alan = k.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+                float[] odak = k.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+                if (yon == null || yon != CameraCharacteristics.LENS_FACING_BACK || alan == null || odak == null || odak.length == 0) continue;
+                return Math.toDegrees(2 * Math.atan(Math.max(alan.getWidth(), alan.getHeight()) / (2 * odak[0])));
+            }
+        } catch (CameraAccessException | RuntimeException ignored) { }
+        return 0;
     }
 
     private static final String DEPO = "https://api.github.com/repos/rizacantire/ay-gecisi/", DOSYA = "https://github.com/rizacantire/ay-gecisi/releases/download/";

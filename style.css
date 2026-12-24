@@ -37,3 +37,4 @@ h2{font-size:15px;font-weight:600;color:var(--dim);margin:20px 0 4px}
 #placeList{position:absolute;top:50px;left:0;right:0;max-height:min(320px,50vh);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0008}
 #placeList p{margin:0;padding:12px;color:var(--dim);font-size:14px}#placeList div{display:flex;border-bottom:1px solid var(--line)}#placeList div:last-child{border:0}
 #placeList button{border:0;border-radius:0;text-align:left;padding:8px 12px}#placeList .go{flex:1;min-width:0}#placeList .go small{display:block;color:var(--dim)}#placeList .del{color:var(--dim)}
+#camBar #camWarn{color:var(--hit)}

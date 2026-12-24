@@ -57,9 +57,9 @@
   <footer>Uçak: adsb.fi / adsb.lol. Sefer: adsbdb. Yükseklik: Open-Meteo.</footer>
 </main>
 <div id="cam" role="dialog" aria-label="Kamera görünümü" hidden>
-  <video id="video" playsinline muted></video><canvas id="sky"></canvas>
+  <video id="video" onplaying="this.style.opacity=1" style="opacity:0" playsinline muted></video><canvas id="sky"></canvas>
   <button id="closeCam" type="button">Kapat</button>
-  <div id="camBar"><strong id="camInfo"></strong><span>Uçak simgesi şu anki yer, çizgi gideceği yol. Turuncu: Ay'a en çok yaklaşacak uçak ve o an Ay'ın olacağı yer.</span><span id="camNote"></span><button id="align" type="button">Ay'a hizala</button></div>
+  <div id="camBar"><strong id="camInfo"></strong><span>Uçak simgesi şu anki yer, çizgi gideceği yol. Turuncu: Ay'a en çok yaklaşacak uçak ve o an Ay'ın olacağı yer.</span><span id="camWarn"></span><span id="camNote"></span><button id="align" type="button">Ay'a hizala</button></div>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="astro.js"></script>

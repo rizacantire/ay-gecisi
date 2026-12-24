@@ -1,5 +1,5 @@
 // Kamera görünümü: Ay'ı ve uçakların gökyüzündeki yolunu canlı görüntünün üstüne çizer.
-const C = { on: false, stream: null, rot: null, yaw: 0, pitch: 0, abs: null, raf: 0, fov: 65 };
+const C = { on: false, stream: null, rot: null, yaw: 0, pitch: 0, raf: 0, fov: 70, decl: 0, mode: null, n: 0, seen: [] };
 
 const PLANE = new Path2D('M12 1l2 7 9 6v2l-9-3-1 6 3 2v2l-4-1-4 1v-2l3-2-1-6-9 3v-2l9-6z');
 
@@ -10,15 +10,41 @@ function rotation(alpha, beta, gamma) {
 }
 const camAz = R => { const x = -R[0][2], y = -R[1][2]; return { az: (Math.atan2(x, y)/RAD + 360) % 360, alt: Math.asin(Math.max(-1, Math.min(1, -R[2][2])))/RAD }; };
 const wrap = d => ((d + 540) % 360) - 180;
+// Yön iki algılayıcıdan gelir. Göreli olan (jiroskop) titremez ama kuzeyi bilmez; mutlak olan (pusula) kuzeyi bilir ama
+// metal, mıknatıs ve şarj yüzünden saniyeler içinde 10-15° oynayabilir. Görüntü jiroskopu izler; pusula yalnızca
+// aradaki farkı (yaw) yavaşça öğretir. Ay'a hizalandıktan sonra pusula hiç kullanılmaz.
+const YAW_S = 45;
+const blend = (o, R) => o ? o.map((r, i) => r.map((v, j) => v + 0.5*(R[i][j] - v))) : R;
+function learnYaw(want, at) { // want: göreli azimutu gerçek azimuta çeviren fark
+  C.seen.push([at, want]); while (at - C.seen[0][0] > 5000) C.seen.shift();
+  if (C.aligned) return;
+  if (!C.n) C.yaw = want;
+  const dt = Math.min(0.2, (at - (C.yawAt ?? at))/1000); C.yawAt = at; C.n++;
+  C.yaw = wrap(C.yaw + Math.max(1/C.n, dt/YAW_S)*wrap(want - C.yaw));
+}
+function compassSpread() { // son 5 saniyede pusulanın oynadığı açı
+  if (C.seen.length < 20) return 0; const o = C.seen[0][1], d = C.seen.map(s => wrap(s[1] - o)).sort((a, b) => a - b);
+  return d[Math.floor(d.length*0.95)] - d[Math.floor(d.length*0.05)];
+}
 function onOrient(e) {
   if (e.alpha == null || e.beta == null) return;
-  if (e.type === 'deviceorientation' && C.abs === 'event') return;
-  if (e.type === 'deviceorientationabsolute') C.abs = 'event';
-  const R = rotation(e.alpha, e.beta, e.gamma);
-  if (e.webkitCompassHeading != null && !C.aligned && C.abs !== 'event') { // iOS: alpha göreli, pusulayla kabaca kuzeye çevir
-    const want = wrap(e.webkitCompassHeading - (360 - e.alpha)); C.yaw = C.abs ? C.yaw + 0.05*wrap(want - C.yaw) : want; C.abs = 'ios';
+  const at = performance.now(), R = rotation(e.alpha, e.beta, e.gamma), abs = e.type === 'deviceorientationabsolute' || e.absolute === true;
+  if (!abs) {
+    if (C.mode !== 'rel') { C.mode = 'rel'; C.rot = null; C.n = 0; C.seen = []; if (C.aligned) unalign(); }
+    C.raw = R; C.rawAt = at; C.rot = blend(C.rot, R);
+    if (e.webkitCompassHeading != null) learnYaw(wrap(e.webkitCompassHeading - (360 - e.alpha) + C.decl), at); // iOS
+  } else if (C.raw && at - C.rawAt < 500) { // iki algılayıcı arasındaki düşey eksen dönmesi
+    if (at - C.rawAt > 60) return; const Q = C.raw, m = (i, j) => R[i][0]*Q[j][0] + R[i][1]*Q[j][1] + R[i][2]*Q[j][2];
+    learnYaw(wrap(C.decl - Math.atan2(m(1, 0) - m(0, 1), m(0, 0) + m(1, 1))/RAD), at);
+  } else if (C.mode !== 'rel' && at - C.openAt > 700) { // jiroskop yok: pusulayla yetin
+    C.mode = 'abs'; C.rot = blend(C.rot, R); if (!C.aligned) C.yaw = C.decl;
   }
-  C.rot = C.rot ? C.rot.map((r, i) => r.map((v, j) => v + 0.35*(R[i][j] - v))) : R;
+}
+function unalign() { C.aligned = false; C.pitch = 0; $('#align').textContent = 'Ay\'a hizala'; }
+function compassWarn() {
+  return C.aligned ? (performance.now() - C.alignedAt > 180000 ? 'Hizalama 3 dakikayı geçti, geçişten önce tazele.' : '')
+    : C.mode === 'rel' && !C.n && performance.now() - C.openAt > 3000 ? 'Pusula okunamıyor. Doğru yön için Ay\'a hizala.'
+    : compassSpread() > 5 ? 'Pusula kararsız, Ay\'ın yönü birkaç derece yanlış olabilir. Metal ve şarj aletinden uzaklaş, Ay görününce hizala.' : '';
 }
 // az/alt -> ekran noktası; arkada kalıyorsa behind
 function project(az, alt, w, h, f, angle) {
@@ -38,6 +64,7 @@ function frameCam() {
   const R = moonRadiusDeg(m.range);
   $('#camInfo').textContent = !C.rot ? 'Yön algılayıcısı bekleniyor. Bu görünüm telefonda çalışır.' : m.alt < 0 ? 'Ay şu an ufkun altında.' :
     !best ? 'Önümüzdeki 15 dakikada Ay\'a yaklaşan uçak yok.' : `${best.p.ac.cs || best.p.ac.hex}: ${mmss(best.t - t)} sonra ` + (best.sep < R ? 'Ay\'ın önünden geçecek' : `Ay'ın ${nf(best.sep, 1)}° yanından geçecek (${nf(best.sep/(2*R), best.sep < 5 ? 1 : 0)} Ay çapı)`);
+  const warn = compassWarn(); if ($('#camWarn').textContent !== warn) $('#camWarn').textContent = warn;
   if (!C.rot) return;
   const long = vid.videoWidth ? Math.max(vid.videoWidth, vid.videoHeight)*Math.max(w/vid.videoWidth, h/vid.videoHeight) : Math.max(w, h);
   const f = long/2/Math.tan(C.fov/2*RAD), angle = screen.orientation?.angle ?? window.orientation ?? 0, P = (az, alt) => project(az, alt, w, h, f, angle);
@@ -88,12 +115,13 @@ function frameCam() {
 function align() { // ekranın ortasındaki gerçek Ay'ı hesaplanan konuma eşitle
   if (!C.rot || !C.moon || C.moon.alt < 0) return;
   if (!C.aiming) { C.aiming = true; $('#align').textContent = 'Ay ortada, hizala'; return; }
-  const a = camAz(C.rot); C.yaw = wrap(C.moon.az - a.az); C.pitch = C.moon.alt - a.alt; C.aligned = true; C.aiming = false; $('#align').textContent = 'Yeniden hizala';
+  const a = camAz(C.rot); C.yaw = wrap(C.moon.az - a.az); C.pitch = C.moon.alt - a.alt; C.aligned = true; C.alignedAt = performance.now(); C.aiming = false; $('#align').textContent = 'Yeniden hizala';
 }
 async function openCam() {
   const ask = window.DeviceOrientationEvent?.requestPermission; // iOS izni dokunuşla aynı anda istenmeli
   const orient = ask ? DeviceOrientationEvent.requestPermission().catch(() => 'denied') : Promise.resolve('granted');
-  Object.assign(C, { on: true, rot: null, abs: null, yaw: 0, pitch: 0, aligned: false, aiming: false });
+  Object.assign(C, { on: true, rot: null, raw: null, mode: null, n: 0, seen: [], yawAt: null, yaw: 0, pitch: 0, openAt: performance.now(), aligned: false, aiming: false });
+  if (window.yerelApi) api(`/api/device?lat=${S.spot.lat.toFixed(1)}&lon=${S.spot.lon.toFixed(1)}`).then(d => { if (d.fov > 50 && d.fov < 95) C.fov = d.fov; C.yaw += C.aligned ? 0 : d.decl - C.decl; C.decl = d.decl; C.seen = []; }).catch(() => {});
   $('#cam').hidden = false; $('#align').textContent = 'Ay\'a hizala'; $('#camNote').textContent = S.gps ? '' : 'Yol, haritada seçili noktaya göre çiziliyor. Bulunduğun yer için önce Konumum\'a dokun.';
   addEventListener('deviceorientationabsolute', onOrient); addEventListener('deviceorientation', onOrient); frameCam();
   try {

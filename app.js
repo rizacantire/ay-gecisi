@@ -127,8 +127,9 @@ let polling = false;
 const moved20 = s => Math.hypot(...local(s.lat, s.lon, S.spot.lat, S.spot.lon)) > 20000;
 async function poll() {
   if (polling || document.hidden) return; polling = true;
+  const s = S.spot;
   try {
-    const s = S.spot, a = Date.now()/1000, d = await api(`/api/aircraft?lat=${s.lat.toFixed(2)}&lon=${s.lon.toFixed(2)}`), b = Date.now()/1000;
+    const a = Date.now()/1000, d = await api(`/api/aircraft?lat=${s.lat.toFixed(2)}&lon=${s.lon.toFixed(2)}`), b = Date.now()/1000;
     if (s !== S.spot && moved20(s)) { polling = false; return poll(); } // istek sürerken uzak bir yer seçildi
     S.offset = d.now - b + Math.min((b-a)/2, 1); S.acs = d.ac.filter(x => x.gs > 30 && x.track != null && x.alt > 600); S.got = Date.now(); note('live', ''); compute();
   } catch { if (s !== S.spot && moved20(s)) { polling = false; return poll(); } note('live', S.got ? `Uçak verisi ${Math.round((Date.now()-S.got)/1000)} saniyedir yenilenemiyor.` : 'Uçak verisi alınamadı, yeniden deneniyor.'); }
